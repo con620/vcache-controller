@@ -20,7 +20,7 @@ pub fn is_autostart_enabled() -> bool {
         let value_name = HSTRING::from(APP_NAME);
         let mut data_type = REG_SZ;
         let mut size = 0u32;
-        RegQueryValueExW(key, &value_name, None, Some(&mut data_type.0), None, Some(&mut size)).is_ok()
+        RegQueryValueExW(key, &value_name, None, Some(&mut data_type), None, Some(&mut size)).is_ok()
     }
 }
 

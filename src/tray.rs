@@ -1,6 +1,5 @@
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, CheckMenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, CheckMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder, Icon};
-use tracing::info;
 
 pub enum TrayAction {
     ShowWindow,
@@ -11,10 +10,10 @@ pub enum TrayAction {
 
 pub struct AppTray {
     _tray: TrayIcon,
-    pub show_window_id: u32,
-    pub release_all_id: u32,
-    pub autostart_id: u32,
-    pub quit_id: u32,
+    pub show_window_id: MenuId,
+    pub release_all_id: MenuId,
+    pub autostart_id: MenuId,
+    pub quit_id: MenuId,
 }
 
 impl AppTray {
@@ -48,10 +47,10 @@ impl AppTray {
 
         Ok(Self {
             _tray: tray,
-            show_window_id: show_window_id.into(),
-            release_all_id: release_all_id.into(),
-            autostart_id: autostart_id.into(),
-            quit_id: quit_id.into(),
+            show_window_id,
+            release_all_id,
+            autostart_id,
+            quit_id,
         })
     }
 
@@ -73,14 +72,14 @@ impl AppTray {
     }
 
     pub fn handle_event(&self, event: &MenuEvent) -> Option<TrayAction> {
-        let id: u32 = event.id().into();
-        if id == self.show_window_id {
+        let id = event.id();
+        if *id == self.show_window_id {
             Some(TrayAction::ShowWindow)
-        } else if id == self.release_all_id {
+        } else if *id == self.release_all_id {
             Some(TrayAction::ReleaseAll)
-        } else if id == self.autostart_id {
+        } else if *id == self.autostart_id {
             Some(TrayAction::ToggleAutostart)
-        } else if id == self.quit_id {
+        } else if *id == self.quit_id {
             Some(TrayAction::Quit)
         } else {
             None

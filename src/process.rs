@@ -88,7 +88,7 @@ mod win {
             ).ok()?;
 
             let mut buf = [0u16; 1024];
-            let len = GetModuleFileNameExW(Some(handle), None, &mut buf);
+            let len = GetModuleFileNameExW(handle, None, &mut buf);
             let _ = CloseHandle(handle);
 
             if len > 0 {

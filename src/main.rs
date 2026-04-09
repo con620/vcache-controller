@@ -1,16 +1,6 @@
-pub mod autostart;
-pub mod config;
-pub mod cpu_topology;
-pub mod monitor;
-pub mod notification;
-pub mod process;
-pub mod process_filter;
-pub mod tray;
-pub mod ui;
-
-use config::AppConfig;
-use cpu_topology::CpuTopology;
-use ui::VCacheApp;
+use vcache_controller::config::AppConfig;
+use vcache_controller::cpu_topology::CpuTopology;
+use vcache_controller::ui::VCacheApp;
 
 fn main() {
     tracing_subscriber::fmt::init();

@@ -7,7 +7,7 @@ license = "MIT"
 
 [lib]
 name = "vcache_controller"
-path = "src/main.rs"
+path = "src/lib.rs"
 
 [[bin]]
 name = "vcache-controller"
@@ -24,7 +24,7 @@ rfd = "0.15"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 chrono = { version = "0.4", features = ["serde"] }
-winrt-notification = "0.6"
+winrt-notification = "0.5"
 
 [dependencies.windows]
 version = "0.58"
