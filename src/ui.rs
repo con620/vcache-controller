@@ -1,0 +1,321 @@
+use crate::config::{AppConfig, RegisteredApp};
+use crate::cpu_topology::CpuTopology;
+use crate::monitor::{Monitor, MonitorEvent};
+use crate::notification::Notifier;
+use crate::process;
+use crate::process_filter::ProcessFilter;
+use chrono::Utc;
+use eframe::egui;
+use std::path::PathBuf;
+
+pub struct VCacheApp {
+    pub config: AppConfig,
+    pub topology: CpuTopology,
+    pub monitor: Monitor,
+    pub notifier: Notifier,
+    pub log_entries: Vec<String>,
+    pub filter_text: String,
+    pub show_first_run: bool,
+    pub cached_processes: Vec<process::ProcessInfo>,
+    pub last_process_refresh: std::time::Instant,
+    pub last_monitor_tick: std::time::Instant,
+}
+
+impl VCacheApp {
+    pub fn new(topology: CpuTopology, config: AppConfig) -> Self {
+        let show_first_run = config.cpu.detected_model.is_none();
+        let notifier = Notifier::new(config.settings.show_notifications);
+        let monitor = Monitor::new(topology.vcache_core_mask);
+
+        let mut app = Self {
+            config,
+            topology: topology.clone(),
+            monitor,
+            notifier,
+            log_entries: Vec::new(),
+            filter_text: String::new(),
+            show_first_run,
+            cached_processes: Vec::new(),
+            last_process_refresh: std::time::Instant::now(),
+            last_monitor_tick: std::time::Instant::now(),
+        };
+        app.add_log(&format!("起動完了 - {} 検出", topology.model_name));
+        app
+    }
+
+    fn add_log(&mut self, msg: &str) {
+        let now = chrono::Local::now().format("%H:%M:%S");
+        self.log_entries.push(format!("{} {}", now, msg));
+        if self.log_entries.len() > 100 {
+            self.log_entries.remove(0);
+        }
+    }
+
+    fn handle_monitor_events(&mut self, events: Vec<MonitorEvent>) {
+        for event in events {
+            match event {
+                MonitorEvent::GameDetected { name, pid } => {
+                    self.add_log(&format!("検出: {} (PID {})", name, pid));
+                }
+                MonitorEvent::VCacheApplied { name } => {
+                    self.add_log(&format!("{} にV-Cache適用", name));
+                    self.notifier.notify_vcache_applied(&name);
+                }
+                MonitorEvent::VCacheApplyFailed { name, reason } => {
+                    let msg = match reason {
+                        process::AffinityResult::AccessDenied => {
+                            format!("{}: 権限不足 - 管理者権限で再起動してください", name)
+                        }
+                        _ => format!("{}: V-Cache適用に失敗", name),
+                    };
+                    self.add_log(&msg);
+                    self.notifier.notify_error(&msg);
+                }
+                MonitorEvent::VCacheReleased { name } => {
+                    self.add_log(&format!("{} のV-Cache解放", name));
+                    self.notifier.notify_vcache_released(&name);
+                }
+                MonitorEvent::GameExited { name } => {
+                    self.add_log(&format!("{} 終了", name));
+                }
+                MonitorEvent::ConflictDetected { .. } => {}
+            }
+        }
+    }
+
+    fn register_from_file_dialog(&mut self) {
+        let file = rfd::FileDialog::new()
+            .add_filter("実行ファイル", &["exe"])
+            .pick_file();
+
+        if let Some(path) = file {
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            let app = RegisteredApp {
+                name: name.clone(),
+                path,
+                last_used: Utc::now(),
+            };
+            self.config.add_app(app);
+            self.config.save().ok();
+            self.add_log(&format!("{} を登録", name));
+        }
+    }
+
+    fn register_from_process(&mut self, proc_info: &process::ProcessInfo) {
+        let app = RegisteredApp {
+            name: proc_info.name.clone(),
+            path: proc_info.path.clone().unwrap_or_else(|| PathBuf::from(&proc_info.name)),
+            last_used: Utc::now(),
+        };
+        self.add_log(&format!("{} を登録", proc_info.name));
+        self.config.add_app(app);
+        self.config.save().ok();
+    }
+}
+
+impl eframe::App for VCacheApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Periodic monitor tick
+        let scan_interval = std::time::Duration::from_millis(self.config.settings.process_scan_interval_ms);
+        if self.last_monitor_tick.elapsed() >= scan_interval {
+            let events = self.monitor.tick(&mut self.config);
+            self.handle_monitor_events(events);
+            self.last_monitor_tick = std::time::Instant::now();
+        }
+
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+
+        // First run dialog
+        if self.show_first_run {
+            egui::Window::new("ようこそ")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(ctx, |ui| {
+                    ui.label("ハードウェア検出完了!");
+                    ui.add_space(8.0);
+                    ui.label(format!("CPU: {}", self.topology.model_name));
+                    ui.label(format!(
+                        "V-Cache: {}MB L3 (コア 0x{:X})",
+                        self.topology.vcache_l3_size_mb, self.topology.vcache_core_mask
+                    ));
+                    if self.topology.all_cores_vcache {
+                        ui.label("構成: 全コアV-Cache");
+                    } else {
+                        ui.label("構成: V-Cache CCD検出済み");
+                    }
+                    ui.add_space(8.0);
+                    ui.label("ゲームやアプリを登録して、V-Cacheの恩恵を最大限に活用しましょう。");
+                    ui.add_space(8.0);
+                    if ui.button("始める").clicked() {
+                        self.show_first_run = false;
+                        self.config.cpu.detected_model = Some(self.topology.model_name.clone());
+                        self.config.cpu.vcache_core_mask = self.topology.vcache_core_mask;
+                        self.config.save().ok();
+                    }
+                });
+            return;
+        }
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            // CPU Info
+            ui.heading("vcache-controller");
+            ui.label(format!("CPU: {}", self.topology.model_name));
+            ui.label(format!(
+                "V-Cache: コア 0x{:X} ({}MB L3)",
+                self.topology.vcache_core_mask, self.topology.vcache_l3_size_mb
+            ));
+
+            if self.topology.is_vm {
+                ui.colored_label(egui::Color32::YELLOW, "⚠ 仮想環境では正確に動作しない可能性があります");
+            }
+
+            ui.add_space(8.0);
+            ui.separator();
+
+            // Conflict warning
+            if self.monitor.active_apps.len() > 1 {
+                ui.colored_label(egui::Color32::YELLOW, "⚠ 複数ゲームが同時に起動しています");
+                ui.add_space(4.0);
+            }
+
+            // Game list
+            ui.strong(format!("ゲームリスト ({}件)", self.config.apps.len()));
+
+            if self.monitor.active_apps.len() > 1 {
+                ui.label("※ リスト上位のゲームが優先されます");
+            }
+
+            let mut remove_name: Option<String> = None;
+            let mut move_up_idx: Option<usize> = None;
+            let mut move_down_idx: Option<usize> = None;
+            let app_count = self.config.apps.len();
+
+            for (i, app) in self.config.apps.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{}.", i + 1));
+
+                    // Up/Down arrows
+                    ui.add_enabled_ui(i > 0, |ui| {
+                        if ui.small_button("↑").clicked() {
+                            move_up_idx = Some(i);
+                        }
+                    });
+                    ui.add_enabled_ui(i + 1 < app_count, |ui| {
+                        if ui.small_button("↓").clicked() {
+                            move_down_idx = Some(i);
+                        }
+                    });
+
+                    ui.label(&app.name);
+
+                    // Status
+                    if let Some(active) = self.monitor.active_apps.get(&app.name) {
+                        if active.is_vcache_applied {
+                            ui.colored_label(egui::Color32::GREEN, "✓ V-Cache動作中");
+                        } else {
+                            ui.colored_label(egui::Color32::GRAY, "(待機中)");
+                        }
+                    } else if !app.path.exists() {
+                        ui.colored_label(egui::Color32::RED, "(見つかりません)");
+                    } else {
+                        ui.colored_label(egui::Color32::GRAY, "(未起動)");
+                    }
+
+                    if ui.small_button("×").clicked() {
+                        remove_name = Some(app.name.clone());
+                    }
+                });
+            }
+
+            // Apply list mutations
+            let mut needs_reapply = false;
+            if let Some(idx) = move_up_idx {
+                self.config.move_app_up(idx);
+                needs_reapply = true;
+            }
+            if let Some(idx) = move_down_idx {
+                self.config.move_app_down(idx);
+                needs_reapply = true;
+            }
+            if let Some(name) = remove_name {
+                self.config.remove_app(&name);
+                needs_reapply = true;
+            }
+            if needs_reapply {
+                let new_priority = self.monitor.resolve_priority_by_list(&self.config);
+                if new_priority != self.monitor.current_vcache_app {
+                    if let Some(name) = new_priority {
+                        let events = self.monitor.switch_priority(&name);
+                        self.handle_monitor_events(events);
+                    }
+                }
+                self.config.save().ok();
+            }
+
+            if ui.button("+ アプリを追加").clicked() {
+                self.register_from_file_dialog();
+            }
+
+            ui.add_space(8.0);
+            ui.separator();
+
+            // Running processes (unregistered)
+            ui.strong("起動中のプロセス(未登録)");
+
+            if self.last_process_refresh.elapsed() > std::time::Duration::from_secs(5) {
+                self.cached_processes = process::enumerate_processes();
+                self.last_process_refresh = std::time::Instant::now();
+            }
+
+            ui.horizontal(|ui| {
+                ui.label("🔍");
+                ui.text_edit_singleline(&mut self.filter_text);
+            });
+
+            let registered_names: Vec<String> = self.config.apps.iter().map(|a| a.name.clone()).collect();
+            let unregistered: Vec<process::ProcessInfo> = self
+                .cached_processes
+                .iter()
+                .filter(|p| !registered_names.contains(&p.name))
+                .cloned()
+                .collect();
+            let filtered = ProcessFilter::apply(&unregistered, &self.filter_text);
+
+            let mut register_proc: Option<process::ProcessInfo> = None;
+
+            egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                for proc in filtered.iter().take(50) {
+                    ui.horizontal(|ui| {
+                        if ui.small_button("登録").clicked() {
+                            register_proc = Some((*proc).clone());
+                        }
+                        ui.label(&proc.name);
+                    });
+                }
+            });
+
+            if let Some(proc) = register_proc {
+                self.register_from_process(&proc);
+            }
+
+            ui.add_space(8.0);
+            ui.separator();
+
+            // Log
+            ui.strong("ログ");
+            egui::ScrollArea::vertical()
+                .max_height(120.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for entry in &self.log_entries {
+                        ui.label(entry);
+                    }
+                });
+        });
+    }
+}
