@@ -1,0 +1,48 @@
+[package]
+name = "vcache-controller"
+version = "0.1.0"
+edition = "2021"
+description = "AMD X3D V-Cache optimization tool"
+license = "MIT"
+
+[lib]
+name = "vcache_controller"
+path = "src/main.rs"
+
+[[bin]]
+name = "vcache-controller"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.31"
+egui = "0.31"
+tray-icon = "0.19"
+raw-cpuid = "11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+chrono = { version = "0.4", features = ["serde"] }
+winrt-notification = "0.6"
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_ProcessStatus",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_SystemInformation",
+    "Win32_System_Registry",
+]
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
