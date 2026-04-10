@@ -51,6 +51,27 @@ fn main() {
     eframe::run_native(
         "vcache-controller",
         options,
-        Box::new(|_cc| Ok(Box::new(app))),
+        Box::new(|cc| {
+            // Load Japanese font from Windows
+            let mut fonts = egui::FontDefinitions::default();
+            let font_path = std::path::Path::new(r"C:\Windows\Fonts\meiryo.ttc");
+            if let Ok(font_data) = std::fs::read(font_path) {
+                fonts.font_data.insert(
+                    "meiryo".to_owned(),
+                    std::sync::Arc::new(egui::FontData::from_owned(font_data)),
+                );
+                fonts.families
+                    .get_mut(&egui::FontFamily::Proportional)
+                    .unwrap()
+                    .insert(0, "meiryo".to_owned());
+                fonts.families
+                    .get_mut(&egui::FontFamily::Monospace)
+                    .unwrap()
+                    .insert(0, "meiryo".to_owned());
+            }
+            cc.egui_ctx.set_fonts(fonts);
+
+            Ok(Box::new(app))
+        }),
     ).unwrap();
 }
