@@ -83,7 +83,7 @@ impl Monitor {
             if self.active_apps.contains_key(&app.name) {
                 continue;
             }
-            if let Some(proc) = find_process_by_name(&all_procs, &app.name) {
+            if let Some(proc) = find_process_by_path(&all_procs, &app.name, &app.path) {
                 info!("Detected registered game: {} (PID {})", app.name, proc.pid);
                 self.active_apps.insert(
                     app.name.clone(),
@@ -204,7 +204,29 @@ impl Monitor {
     }
 }
 
-fn find_process_by_name<'a>(procs: &'a [ProcessInfo], name: &str) -> Option<&'a ProcessInfo> {
-    let name_lower = name.to_lowercase();
-    procs.iter().find(|p| p.name.to_lowercase() == name_lower)
+/// Match process by full path (preferred) or fall back to exe name.
+/// Path comparison is case-insensitive (Windows paths).
+pub fn find_process_by_path<'a>(
+    procs: &'a [ProcessInfo],
+    exe_name: &str,
+    registered_path: &std::path::Path,
+) -> Option<&'a ProcessInfo> {
+    let registered_lower = registered_path.to_string_lossy().to_lowercase();
+    let name_lower = exe_name.to_lowercase();
+
+    // First: try exact path match (case-insensitive)
+    if let Some(p) = procs.iter().find(|p| {
+        if let Some(ref path) = p.path {
+            path.to_string_lossy().to_lowercase() == registered_lower
+        } else {
+            false
+        }
+    }) {
+        return Some(p);
+    }
+
+    // Fallback: name-only match (for processes where path couldn't be read)
+    procs
+        .iter()
+        .find(|p| p.path.is_none() && p.name.to_lowercase() == name_lower)
 }
