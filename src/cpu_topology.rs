@@ -33,16 +33,7 @@ impl CpuTopology {
         // Detect L3 cache info from CPUID
         let (vcache_l3_mb, all_vcache) = detect_l3_from_cpuid(&cpuid);
 
-        // For X3D, generate mask for all cores (single CCD) or detect via cache topology
-        let vcache_mask = if is_x3d {
-            if total_cores >= 64 {
-                u64::MAX
-            } else {
-                (1u64 << total_cores) - 1
-            }
-        } else {
-            0
-        };
+        let vcache_mask = compute_vcache_mask(is_x3d, total_cores);
 
         info!(
             "CPU: {} | X3D: {} | VM: {} | V-Cache mask: 0x{:X} | L3: {}MB",
@@ -64,6 +55,28 @@ impl CpuTopology {
     pub fn with_manual_mask(mut self, mask: u64) -> Self {
         self.vcache_core_mask = mask;
         self
+    }
+}
+
+/// Compute the V-Cache core mask.
+///
+/// Single-CCD X3D (<=16 logical cores): all cores have V-Cache.
+/// Dual-CCD X3D (>16 logical cores): only CCD0 (first half) has V-Cache.
+pub fn compute_vcache_mask(is_x3d: bool, total_logical_cores: u32) -> u64 {
+    if !is_x3d {
+        return 0;
+    }
+
+    let vcache_cores = if total_logical_cores > 16 {
+        total_logical_cores / 2
+    } else {
+        total_logical_cores
+    };
+
+    if vcache_cores >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << vcache_cores) - 1
     }
 }
 
