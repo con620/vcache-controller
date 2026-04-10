@@ -1,5 +1,6 @@
 use crate::config::{AppConfig, RegisteredApp};
 use crate::cpu_topology::CpuTopology;
+use crate::i18n::{Locale, T};
 use crate::monitor::{Monitor, MonitorEvent};
 use crate::notification::Notifier;
 use crate::process;
@@ -19,6 +20,7 @@ pub struct VCacheApp {
     pub cached_processes: Vec<process::ProcessInfo>,
     pub last_process_refresh: std::time::Instant,
     pub last_monitor_tick: std::time::Instant,
+    pub locale: Locale,
 }
 
 impl VCacheApp {
@@ -26,6 +28,7 @@ impl VCacheApp {
         let show_first_run = config.cpu.detected_model.is_none();
         let notifier = Notifier::new(config.settings.show_notifications);
         let monitor = Monitor::new(topology.vcache_core_mask);
+        let locale = config.settings.locale.unwrap_or_else(Locale::detect_system);
 
         let mut app = Self {
             config,
@@ -38,8 +41,9 @@ impl VCacheApp {
             cached_processes: Vec::new(),
             last_process_refresh: std::time::Instant::now(),
             last_monitor_tick: std::time::Instant::now(),
+            locale,
         };
-        app.add_log(&format!("起動完了 - {} 検出", topology.model_name));
+        app.add_log(&format!("{} - {} {}", T::log_started(app.locale), topology.model_name, T::log_detected(app.locale)));
         app
     }
 
@@ -52,31 +56,32 @@ impl VCacheApp {
     }
 
     fn handle_monitor_events(&mut self, events: Vec<MonitorEvent>) {
+        let l = self.locale;
         for event in events {
             match event {
                 MonitorEvent::GameDetected { name, pid } => {
-                    self.add_log(&format!("検出: {} (PID {})", name, pid));
+                    self.add_log(&format!("{}: {} (PID {})", T::log_detected(l), name, pid));
                 }
                 MonitorEvent::VCacheApplied { name } => {
-                    self.add_log(&format!("{} にV-Cache適用", name));
-                    self.notifier.notify_vcache_applied(&name);
+                    self.add_log(&format!("{} {}", T::log_vcache_applied(l), name));
+                    self.notifier.notify_vcache_applied(&name, l);
                 }
                 MonitorEvent::VCacheApplyFailed { name, reason } => {
                     let msg = match reason {
                         process::AffinityResult::AccessDenied => {
-                            format!("{}: 権限不足 - 管理者権限で再起動してください", name)
+                            format!("{}: {}", name, T::log_access_denied(l))
                         }
-                        _ => format!("{}: V-Cache適用に失敗", name),
+                        _ => format!("{}: {}", name, T::log_apply_failed(l)),
                     };
                     self.add_log(&msg);
-                    self.notifier.notify_error(&msg);
+                    self.notifier.notify_error(&msg, l);
                 }
                 MonitorEvent::VCacheReleased { name } => {
-                    self.add_log(&format!("{} のV-Cache解放", name));
-                    self.notifier.notify_vcache_released(&name);
+                    self.add_log(&format!("{} {}", T::log_vcache_released(l), name));
+                    self.notifier.notify_vcache_released(&name, l);
                 }
                 MonitorEvent::GameExited { name } => {
-                    self.add_log(&format!("{} 終了", name));
+                    self.add_log(&format!("{} {}", name, T::log_exited(l)));
                 }
                 MonitorEvent::ConflictDetected { .. } => {}
             }
@@ -85,7 +90,7 @@ impl VCacheApp {
 
     fn register_from_file_dialog(&mut self) {
         let file = rfd::FileDialog::new()
-            .add_filter("実行ファイル", &["exe"])
+            .add_filter(T::file_dialog_filter(self.locale), &["exe"])
             .pick_file();
 
         if let Some(path) = file {
@@ -101,7 +106,7 @@ impl VCacheApp {
             };
             self.config.add_app(app);
             self.config.save().ok();
-            self.add_log(&format!("{} を登録", name));
+            self.add_log(&format!("{} {}", name, T::log_registered(self.locale)));
         }
     }
 
@@ -111,7 +116,7 @@ impl VCacheApp {
             path: proc_info.path.clone().unwrap_or_else(|| PathBuf::from(&proc_info.name)),
             last_used: Utc::now(),
         };
-        self.add_log(&format!("{} を登録", proc_info.name));
+        self.add_log(&format!("{} {}", proc_info.name, T::log_registered(self.locale)));
         self.config.add_app(app);
         self.config.save().ok();
     }
@@ -119,6 +124,8 @@ impl VCacheApp {
 
 impl eframe::App for VCacheApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let l = self.locale;
+
         // Periodic monitor tick
         let scan_interval = std::time::Duration::from_millis(self.config.settings.process_scan_interval_ms);
         if self.last_monitor_tick.elapsed() >= scan_interval {
@@ -131,27 +138,39 @@ impl eframe::App for VCacheApp {
 
         // First run dialog
         if self.show_first_run {
-            egui::Window::new("ようこそ")
+            egui::Window::new(T::welcome_title(l))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
-                    ui.label("ハードウェア検出完了!");
+                    // Language selector on welcome screen
+                    ui.horizontal(|ui| {
+                        ui.label(T::language(l));
+                        for loc in Locale::all() {
+                            if ui.selectable_label(self.locale == *loc, loc.label()).clicked() {
+                                self.locale = *loc;
+                                self.config.settings.locale = Some(*loc);
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+
+                    ui.label(T::hardware_detected(self.locale));
                     ui.add_space(8.0);
                     ui.label(format!("CPU: {}", self.topology.model_name));
                     ui.label(format!(
-                        "V-Cache: {}MB L3 (コア 0x{:X})",
+                        "V-Cache: {}MB L3 (0x{:X})",
                         self.topology.vcache_l3_size_mb, self.topology.vcache_core_mask
                     ));
                     if self.topology.all_cores_vcache {
-                        ui.label("構成: 全コアV-Cache");
+                        ui.label(T::config_all_vcache(self.locale));
                     } else {
-                        ui.label("構成: V-Cache CCD検出済み");
+                        ui.label(T::config_vcache_detected(self.locale));
                     }
                     ui.add_space(8.0);
-                    ui.label("ゲームやアプリを登録して、V-Cacheの恩恵を最大限に活用しましょう。");
+                    ui.label(T::welcome_message(self.locale));
                     ui.add_space(8.0);
-                    if ui.button("始める").clicked() {
+                    if ui.button(T::btn_start(self.locale)).clicked() {
                         self.show_first_run = false;
                         self.config.cpu.detected_model = Some(self.topology.model_name.clone());
                         self.config.cpu.vcache_core_mask = self.topology.vcache_core_mask;
@@ -162,16 +181,28 @@ impl eframe::App for VCacheApp {
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            // CPU Info
-            ui.heading("vcache-controller");
+            // Header with language selector
+            ui.horizontal(|ui| {
+                ui.heading(T::app_title(l));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    for loc in Locale::all().iter().rev() {
+                        if ui.selectable_label(self.locale == *loc, loc.label()).clicked() {
+                            self.locale = *loc;
+                            self.config.settings.locale = Some(*loc);
+                            self.config.save().ok();
+                        }
+                    }
+                });
+            });
+
             ui.label(format!("CPU: {}", self.topology.model_name));
             ui.label(format!(
-                "V-Cache: コア 0x{:X} ({}MB L3)",
+                "V-Cache: 0x{:X} ({}MB L3)",
                 self.topology.vcache_core_mask, self.topology.vcache_l3_size_mb
             ));
 
             if self.topology.is_vm {
-                ui.colored_label(egui::Color32::YELLOW, "⚠ 仮想環境では正確に動作しない可能性があります");
+                ui.colored_label(egui::Color32::YELLOW, format!("⚠ {}", T::vm_warning(self.locale)));
             }
 
             ui.add_space(8.0);
@@ -179,15 +210,16 @@ impl eframe::App for VCacheApp {
 
             // Conflict warning
             if self.monitor.active_apps.len() > 1 {
-                ui.colored_label(egui::Color32::YELLOW, "⚠ 複数ゲームが同時に起動しています");
+                ui.colored_label(egui::Color32::YELLOW, format!("⚠ {}", T::conflict_warning(self.locale)));
                 ui.add_space(4.0);
             }
 
             // Game list
-            ui.strong(format!("ゲームリスト ({}件)", self.config.apps.len()));
+            let l = self.locale;
+            ui.strong(format!("{} ({} {})", T::game_list(l), self.config.apps.len(), T::items(l)));
 
             if self.monitor.active_apps.len() > 1 {
-                ui.label("※ リスト上位のゲームが優先されます");
+                ui.label(T::priority_hint(l));
             }
 
             let mut remove_name: Option<String> = None;
@@ -199,7 +231,6 @@ impl eframe::App for VCacheApp {
                 ui.horizontal(|ui| {
                     ui.label(format!("{}.", i + 1));
 
-                    // Up/Down arrows
                     ui.add_enabled_ui(i > 0, |ui| {
                         if ui.small_button("↑").clicked() {
                             move_up_idx = Some(i);
@@ -213,17 +244,16 @@ impl eframe::App for VCacheApp {
 
                     ui.label(&app.name);
 
-                    // Status
                     if let Some(active) = self.monitor.active_apps.get(&app.name) {
                         if active.is_vcache_applied {
-                            ui.colored_label(egui::Color32::GREEN, "✓ V-Cache動作中");
+                            ui.colored_label(egui::Color32::GREEN, format!("✓ {}", T::status_active(l)));
                         } else {
-                            ui.colored_label(egui::Color32::GRAY, "(待機中)");
+                            ui.colored_label(egui::Color32::GRAY, T::status_waiting(l));
                         }
                     } else if !app.path.exists() {
-                        ui.colored_label(egui::Color32::RED, "(見つかりません)");
+                        ui.colored_label(egui::Color32::RED, T::status_not_found(l));
                     } else {
-                        ui.colored_label(egui::Color32::GRAY, "(未起動)");
+                        ui.colored_label(egui::Color32::GRAY, T::status_not_running(l));
                     }
 
                     if ui.small_button("×").clicked() {
@@ -232,7 +262,6 @@ impl eframe::App for VCacheApp {
                 });
             }
 
-            // Apply list mutations
             let mut needs_reapply = false;
             if let Some(idx) = move_up_idx {
                 self.config.move_app_up(idx);
@@ -257,15 +286,15 @@ impl eframe::App for VCacheApp {
                 self.config.save().ok();
             }
 
-            if ui.button("+ アプリを追加").clicked() {
+            if ui.button(T::btn_add_app(l)).clicked() {
                 self.register_from_file_dialog();
             }
 
             ui.add_space(8.0);
             ui.separator();
 
-            // Running processes (unregistered)
-            ui.strong("起動中のプロセス(未登録)");
+            // Running processes
+            ui.strong(T::running_processes(l));
 
             if self.last_process_refresh.elapsed() > std::time::Duration::from_secs(5) {
                 self.cached_processes = process::enumerate_processes();
@@ -291,7 +320,7 @@ impl eframe::App for VCacheApp {
             egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
                 for proc in filtered.iter().take(50) {
                     ui.horizontal(|ui| {
-                        if ui.small_button("登録").clicked() {
+                        if ui.small_button(T::btn_register(l)).clicked() {
                             register_proc = Some((*proc).clone());
                         }
                         ui.label(&proc.name);
@@ -307,7 +336,7 @@ impl eframe::App for VCacheApp {
             ui.separator();
 
             // Log
-            ui.strong("ログ");
+            ui.strong(T::log_title(l));
             egui::ScrollArea::vertical()
                 .max_height(120.0)
                 .stick_to_bottom(true)

@@ -1,3 +1,4 @@
+use crate::i18n::Locale;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -28,6 +29,8 @@ pub struct Settings {
     pub start_with_windows: bool,
     pub show_notifications: bool,
     pub process_scan_interval_ms: u64,
+    #[serde(default)]
+    pub locale: Option<Locale>,
 }
 
 impl Default for AppConfig {
@@ -43,6 +46,7 @@ impl Default for AppConfig {
                 start_with_windows: false,
                 show_notifications: true,
                 process_scan_interval_ms: 2000,
+                locale: None,
             },
         }
     }
