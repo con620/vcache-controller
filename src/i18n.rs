@@ -52,7 +52,6 @@ impl Locale {
     }
 }
 
-
 // --- Text keys ---
 
 pub struct T;

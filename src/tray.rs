@@ -18,7 +18,10 @@ pub struct AppTray {
 }
 
 impl AppTray {
-    pub fn new(autostart_checked: bool, locale: Locale) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(
+        autostart_checked: bool,
+        locale: Locale,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let menu = Menu::new();
 
         let show_window = MenuItem::new(T::tray_open_window(locale), true, None);
