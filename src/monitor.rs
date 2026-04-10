@@ -120,8 +120,12 @@ impl Monitor {
             events.push(MonitorEvent::GameExited { name: name.clone() });
         }
 
-        // Apply V-Cache to the appropriate app (skip if paused)
-        if !self.paused && self.current_vcache_app.is_none() && !self.active_apps.is_empty() {
+        // Apply V-Cache to the appropriate app (skip if paused or mask is 0)
+        if !self.paused
+            && self.vcache_mask != 0
+            && self.current_vcache_app.is_none()
+            && !self.active_apps.is_empty()
+        {
             let target = self.resolve_priority_by_list(config);
             if let Some(target_name) = target {
                 if let Some(app) = self.active_apps.get_mut(&target_name) {

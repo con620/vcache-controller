@@ -293,6 +293,13 @@ impl eframe::App for VCacheApp {
                 );
             }
 
+            if self.topology.vcache_core_mask == 0 {
+                ui.colored_label(
+                    egui::Color32::RED,
+                    format!("⚠ {}", T::unsupported_cpu(self.locale)),
+                );
+            }
+
             ui.add_space(8.0);
             ui.separator();
 
