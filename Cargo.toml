@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "AMD X3D V-Cache optimization tool"
 license = "MIT"
+readme = "README.md"
+keywords = ["amd", "vcache", "x3d", "ryzen", "affinity"]
+categories = ["hardware-support"]
 
 [lib]
 name = "vcache_controller"
