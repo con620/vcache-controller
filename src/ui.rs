@@ -320,7 +320,9 @@ impl eframe::App for VCacheApp {
             egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
                 for proc in filtered.iter().take(50) {
                     ui.horizontal(|ui| {
-                        if ui.small_button(T::btn_register(l)).clicked() {
+                        let btn = egui::Button::new(T::btn_register(l))
+                            .min_size(egui::vec2(60.0, 24.0));
+                        if ui.add(btn).clicked() {
                             register_proc = Some((*proc).clone());
                         }
                         ui.label(&proc.name);
