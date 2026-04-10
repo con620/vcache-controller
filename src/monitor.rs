@@ -1,8 +1,8 @@
 use crate::config::AppConfig;
 use crate::process::{self, AffinityResult, ProcessInfo};
 use chrono::Utc;
-use std::collections::HashMap;
-use tracing::{info, warn};
+use std::collections::{HashMap, HashSet};
+use tracing::info;
 
 #[derive(Debug, Clone)]
 pub struct ActiveApp {
@@ -16,6 +16,8 @@ pub struct Monitor {
     pub active_apps: HashMap<String, ActiveApp>,
     pub vcache_mask: u64,
     pub current_vcache_app: Option<String>,
+    /// Games manually released by user — skip auto-apply until game restarts
+    pub manually_released: HashSet<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -34,7 +36,26 @@ impl Monitor {
             active_apps: HashMap::new(),
             vcache_mask,
             current_vcache_app: None,
+            manually_released: HashSet::new(),
         }
+    }
+
+    /// Mark a game as manually released — monitor won't re-apply until game restarts
+    pub fn manual_release(&mut self, name: &str) -> Vec<MonitorEvent> {
+        let mut events = Vec::new();
+        self.manually_released.insert(name.to_string());
+
+        if let Some(app) = self.active_apps.get_mut(name) {
+            if app.is_vcache_applied {
+                let _ = process::reset_affinity(app.pid);
+                app.is_vcache_applied = false;
+                events.push(MonitorEvent::VCacheReleased { name: name.to_string() });
+            }
+        }
+        if self.current_vcache_app.as_deref() == Some(name) {
+            self.current_vcache_app = None;
+        }
+        events
     }
 
     pub fn tick(&mut self, config: &mut AppConfig) -> Vec<MonitorEvent> {
@@ -73,6 +94,7 @@ impl Monitor {
 
         for name in &exited {
             self.active_apps.remove(name);
+            self.manually_released.remove(name); // Clear manual release on exit
             if self.current_vcache_app.as_deref() == Some(name) {
                 self.current_vcache_app = None;
                 events.push(MonitorEvent::VCacheReleased { name: name.clone() });
@@ -142,6 +164,21 @@ impl Monitor {
         events
     }
 
+    /// Release all V-Cache and mark all active games as manually released
+    pub fn release_all_manual(&mut self) -> Vec<MonitorEvent> {
+        let mut events = Vec::new();
+        for (name, app) in &mut self.active_apps {
+            if app.is_vcache_applied {
+                let _ = process::reset_affinity(app.pid);
+                app.is_vcache_applied = false;
+                events.push(MonitorEvent::VCacheReleased { name: name.clone() });
+            }
+            self.manually_released.insert(name.clone());
+        }
+        self.current_vcache_app = None;
+        events
+    }
+
     pub fn release_all(&mut self) -> Vec<MonitorEvent> {
         let mut events = Vec::new();
         for (name, app) in &mut self.active_apps {
@@ -157,7 +194,7 @@ impl Monitor {
 
     pub fn resolve_priority_by_list(&self, config: &AppConfig) -> Option<String> {
         for app in &config.apps {
-            if self.active_apps.contains_key(&app.name) {
+            if self.active_apps.contains_key(&app.name) && !self.manually_released.contains(&app.name) {
                 return Some(app.name.clone());
             }
         }

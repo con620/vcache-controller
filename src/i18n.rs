@@ -185,6 +185,30 @@ impl T {
         }
     }
 
+    pub fn status_released(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "(released)",
+            Locale::Japanese => "(解除済み)",
+            Locale::Chinese => "(已释放)",
+        }
+    }
+
+    pub fn btn_reapply(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "Re-apply",
+            Locale::Japanese => "再適用",
+            Locale::Chinese => "重新应用",
+        }
+    }
+
+    pub fn btn_release_all(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "Release V-Cache",
+            Locale::Japanese => "キャッシュ解放",
+            Locale::Chinese => "释放V-Cache",
+        }
+    }
+
     pub fn btn_release(l: Locale) -> &'static str {
         match l {
             Locale::English => "Release",
