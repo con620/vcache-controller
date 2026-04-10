@@ -231,16 +231,24 @@ impl eframe::App for VCacheApp {
                 ui.horizontal(|ui| {
                     ui.label(format!("{}.", i + 1));
 
-                    ui.add_enabled_ui(i > 0, |ui| {
-                        if ui.small_button("↑").clicked() {
+                    let up_btn = egui::Button::new("↑").min_size(egui::vec2(28.0, 28.0));
+                    let down_btn = egui::Button::new("↓").min_size(egui::vec2(28.0, 28.0));
+
+                    if i > 0 {
+                        if ui.add(up_btn).clicked() {
                             move_up_idx = Some(i);
                         }
-                    });
-                    ui.add_enabled_ui(i + 1 < app_count, |ui| {
-                        if ui.small_button("↓").clicked() {
+                    } else {
+                        ui.add_enabled(false, up_btn);
+                    }
+
+                    if i + 1 < app_count {
+                        if ui.add(down_btn).clicked() {
                             move_down_idx = Some(i);
                         }
-                    });
+                    } else {
+                        ui.add_enabled(false, down_btn);
+                    }
 
                     ui.label(&app.name);
 
@@ -256,7 +264,8 @@ impl eframe::App for VCacheApp {
                         ui.colored_label(egui::Color32::GRAY, T::status_not_running(l));
                     }
 
-                    if ui.small_button("×").clicked() {
+                    let del_btn = egui::Button::new("×").min_size(egui::vec2(28.0, 28.0));
+                    if ui.add(del_btn).clicked() {
                         remove_name = Some(app.name.clone());
                     }
                 });
@@ -319,14 +328,14 @@ impl eframe::App for VCacheApp {
 
             egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
                 for proc in filtered.iter().take(50) {
-                    ui.horizontal(|ui| {
-                        let btn = egui::Button::new(T::btn_register(l))
-                            .min_size(egui::vec2(60.0, 24.0));
-                        if ui.add(btn).clicked() {
-                            register_proc = Some((*proc).clone());
-                        }
-                        ui.label(&proc.name);
-                    });
+                    let text = format!("  {}  —  {}", T::btn_register(l), proc.name);
+                    if ui.add(
+                        egui::Button::new(text)
+                            .min_size(egui::vec2(ui.available_width(), 28.0))
+                            .frame(false)
+                    ).clicked() {
+                        register_proc = Some((*proc).clone());
+                    }
                 }
             });
 
