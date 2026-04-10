@@ -269,17 +269,7 @@ impl eframe::App for VCacheApp {
                         }
                     }
                     ui.separator();
-                    if self.monitor.paused {
-                        // Paused — show "Apply" button
-                        let has_games = !self.monitor.active_apps.is_empty();
-                        if ui
-                            .add_enabled(has_games, egui::Button::new(T::btn_apply_vcache(l)))
-                            .clicked()
-                        {
-                            toggle_pause = true;
-                        }
-                    } else {
-                        // Active — show "Release" button
+                    if !self.monitor.paused {
                         let has_active = self.monitor.current_vcache_app.is_some();
                         if ui
                             .add_enabled(has_active, egui::Button::new(T::btn_release_all(l)))
@@ -298,9 +288,15 @@ impl eframe::App for VCacheApp {
             ));
 
             if self.topology.is_vm {
-                ui.colored_label(
-                    egui::Color32::from_rgb(100, 149, 237),
-                    format!("⚠ {}", T::vm_warning(self.locale)),
+                let warning_color = if ui.visuals().dark_mode {
+                    egui::Color32::from_rgb(255, 120, 120)
+                } else {
+                    egui::Color32::from_rgb(190, 0, 0)
+                };
+                ui.label(
+                    egui::RichText::new(format!("⚠ {}", T::vm_warning(self.locale)))
+                        .color(warning_color)
+                        .strong(),
                 );
             }
 
@@ -373,7 +369,13 @@ impl eframe::App for VCacheApp {
                                 format!("✓ {}", T::status_active(l)),
                             );
                         } else if self.monitor.paused {
-                            ui.colored_label(egui::Color32::from_rgb(100, 149, 237), T::status_paused(l));
+                            ui.colored_label(
+                                egui::Color32::from_rgb(100, 149, 237),
+                                T::status_paused(l),
+                            );
+                            if ui.button(T::btn_resume(l)).clicked() {
+                                toggle_pause = true;
+                            }
                         } else {
                             ui.colored_label(egui::Color32::GRAY, T::status_waiting(l));
                         }

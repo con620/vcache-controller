@@ -204,11 +204,11 @@ impl T {
         }
     }
 
-    pub fn btn_apply_vcache(l: Locale) -> &'static str {
+    pub fn btn_resume(l: Locale) -> &'static str {
         match l {
-            Locale::English => "Apply V-Cache",
-            Locale::Japanese => "キャッシュ適用",
-            Locale::Chinese => "应用V-Cache",
+            Locale::English => "Resume",
+            Locale::Japanese => "再開",
+            Locale::Chinese => "恢复",
         }
     }
 
