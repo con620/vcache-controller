@@ -304,8 +304,12 @@ impl T {
 
     pub fn unsupported_cpu(l: Locale) -> &'static str {
         match l {
-            Locale::English => "Unsupported CPU - V-Cache cores not detected. Affinity will not be applied.",
-            Locale::Japanese => "非対応CPU - V-Cacheコアが検出できません。アフィニティは適用されません。",
+            Locale::English => {
+                "Unsupported CPU - V-Cache cores not detected. Affinity will not be applied."
+            }
+            Locale::Japanese => {
+                "非対応CPU - V-Cacheコアが検出できません。アフィニティは適用されません。"
+            }
             Locale::Chinese => "不支持的CPU - 未检测到V-Cache核心。将不会应用亲和性。",
         }
     }

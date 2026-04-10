@@ -86,8 +86,7 @@ fn detect_vcache_mask_from_os() -> Option<u64> {
             return None;
         }
 
-        let count =
-            size as usize / std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION>();
+        let count = size as usize / std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION>();
         let mut buffer = vec![SYSTEM_LOGICAL_PROCESSOR_INFORMATION::default(); count];
 
         if GetLogicalProcessorInformation(Some(buffer.as_mut_ptr()), &mut size).is_err() {

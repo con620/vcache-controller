@@ -24,6 +24,7 @@ pub struct VCacheApp {
     pub last_monitor_tick: std::time::Instant,
     pub locale: Locale,
     pub tray: Option<AppTray>,
+    pub should_quit: bool,
 }
 
 impl VCacheApp {
@@ -48,6 +49,7 @@ impl VCacheApp {
             last_monitor_tick: std::time::Instant::now(),
             locale,
             tray,
+            should_quit: false,
         };
         app.add_log(&format!(
             "{} - {} {}",
@@ -147,6 +149,13 @@ impl eframe::App for VCacheApp {
         style.interaction.interact_radius = 8.0;
         ctx.set_style(style);
 
+        // Minimize to tray on window close (unless Quit was selected)
+        if ctx.input(|i| i.viewport().close_requested()) && !self.should_quit && self.tray.is_some()
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+
         let l = self.locale;
         let mut toggle_pause = false;
 
@@ -155,6 +164,7 @@ impl eframe::App for VCacheApp {
             if let Some(ref tray) = self.tray {
                 match tray.handle_event(&event) {
                     Some(TrayAction::ShowWindow) => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                     }
                     Some(TrayAction::ReleaseAll) => {
@@ -167,6 +177,7 @@ impl eframe::App for VCacheApp {
                         crate::autostart::set_autostart(!current);
                     }
                     Some(TrayAction::Quit) => {
+                        self.should_quit = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     None => {}
