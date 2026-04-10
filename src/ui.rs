@@ -124,6 +124,11 @@ impl VCacheApp {
 
 impl eframe::App for VCacheApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Fix interaction sizing
+        let mut style = (*ctx.style()).clone();
+        style.interaction.interact_radius = 8.0;
+        ctx.set_style(style);
+
         let l = self.locale;
 
         // Periodic monitor tick
@@ -326,18 +331,14 @@ impl eframe::App for VCacheApp {
 
             let mut register_proc: Option<process::ProcessInfo> = None;
 
-            egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
-                for proc in filtered.iter().take(50) {
-                    let text = format!("  {}  —  {}", T::btn_register(l), proc.name);
-                    if ui.add(
-                        egui::Button::new(text)
-                            .min_size(egui::vec2(ui.available_width(), 28.0))
-                            .frame(false)
-                    ).clicked() {
+            for proc in filtered.iter().take(20) {
+                ui.horizontal(|ui| {
+                    if ui.button(T::btn_register(l)).clicked() {
                         register_proc = Some((*proc).clone());
                     }
-                }
-            });
+                    ui.label(&proc.name);
+                });
+            }
 
             if let Some(proc) = register_proc {
                 self.register_from_process(&proc);
