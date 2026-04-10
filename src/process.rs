@@ -127,6 +127,21 @@ mod win {
         TRUE
     }
 
+    pub fn get_affinity(pid: u32) -> Option<u64> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_INFORMATION, false, pid).ok()?;
+            let mut process_mask: usize = 0;
+            let mut system_mask: usize = 0;
+            let result = GetProcessAffinityMask(handle, &mut process_mask, &mut system_mask);
+            let _ = CloseHandle(handle);
+            if result.is_ok() {
+                Some(process_mask as u64)
+            } else {
+                None
+            }
+        }
+    }
+
     pub fn set_affinity(pid: u32, mask: u64) -> AffinityResult {
         unsafe {
             let handle = match OpenProcess(
@@ -151,7 +166,7 @@ mod win {
         }
     }
 
-    pub fn reset_affinity(pid: u32) -> AffinityResult {
+    pub fn reset_affinity(pid: u32, original_mask: Option<u64>) -> AffinityResult {
         unsafe {
             let handle = match OpenProcess(
                 PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION,
@@ -162,18 +177,21 @@ mod win {
                 Err(_) => return AffinityResult::ProcessNotFound,
             };
 
-            let mut process_mask: usize = 0;
-            let mut system_mask: usize = 0;
-            let _ = GetProcessAffinityMask(handle, &mut process_mask, &mut system_mask);
+            let mask = match original_mask {
+                Some(m) => m as usize,
+                None => {
+                    let mut _process_mask: usize = 0;
+                    let mut system_mask: usize = 0;
+                    let _ = GetProcessAffinityMask(handle, &mut _process_mask, &mut system_mask);
+                    system_mask
+                }
+            };
 
-            let result = SetProcessAffinityMask(handle, system_mask);
+            let result = SetProcessAffinityMask(handle, mask);
             let _ = CloseHandle(handle);
 
             if result.is_ok() {
-                info!(
-                    "Reset affinity for PID {} to system default 0x{:X}",
-                    pid, system_mask
-                );
+                info!("Reset affinity for PID {} to 0x{:X}", pid, mask);
                 AffinityResult::Success
             } else {
                 AffinityResult::Failed
@@ -202,11 +220,15 @@ pub fn enumerate_processes() -> Vec<ProcessInfo> {
     Vec::new()
 }
 #[cfg(not(target_os = "windows"))]
+pub fn get_affinity(_pid: u32) -> Option<u64> {
+    None
+}
+#[cfg(not(target_os = "windows"))]
 pub fn set_affinity(_pid: u32, _mask: u64) -> AffinityResult {
     AffinityResult::Failed
 }
 #[cfg(not(target_os = "windows"))]
-pub fn reset_affinity(_pid: u32) -> AffinityResult {
+pub fn reset_affinity(_pid: u32, _original_mask: Option<u64>) -> AffinityResult {
     AffinityResult::Failed
 }
 #[cfg(not(target_os = "windows"))]

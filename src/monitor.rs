@@ -9,6 +9,7 @@ pub struct ActiveApp {
     pub name: String,
     pub pid: u32,
     pub is_vcache_applied: bool,
+    pub original_mask: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -60,7 +61,7 @@ impl Monitor {
         let mut events = Vec::new();
         for (name, app) in &mut self.active_apps {
             if app.is_vcache_applied {
-                let _ = process::reset_affinity(app.pid);
+                let _ = process::reset_affinity(app.pid, app.original_mask);
                 app.is_vcache_applied = false;
                 events.push(MonitorEvent::VCacheReleased { name: name.clone() });
             }
@@ -85,12 +86,14 @@ impl Monitor {
             }
             if let Some(proc) = find_process_by_path(&all_procs, &app.name, &app.path) {
                 info!("Detected registered game: {} (PID {})", app.name, proc.pid);
+                let original_mask = process::get_affinity(proc.pid);
                 self.active_apps.insert(
                     app.name.clone(),
                     ActiveApp {
                         name: app.name.clone(),
                         pid: proc.pid,
                         is_vcache_applied: false,
+                        original_mask,
                     },
                 );
                 events.push(MonitorEvent::GameDetected {
@@ -159,7 +162,7 @@ impl Monitor {
 
         if let Some(current) = &self.current_vcache_app {
             if let Some(app) = self.active_apps.get_mut(current) {
-                let _ = process::reset_affinity(app.pid);
+                let _ = process::reset_affinity(app.pid, app.original_mask);
                 app.is_vcache_applied = false;
                 events.push(MonitorEvent::VCacheReleased {
                     name: current.clone(),
@@ -185,7 +188,7 @@ impl Monitor {
         let mut events = Vec::new();
         for (name, app) in &mut self.active_apps {
             if app.is_vcache_applied {
-                let _ = process::reset_affinity(app.pid);
+                let _ = process::reset_affinity(app.pid, app.original_mask);
                 app.is_vcache_applied = false;
                 events.push(MonitorEvent::VCacheReleased { name: name.clone() });
             }
