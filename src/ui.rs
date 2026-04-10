@@ -317,7 +317,7 @@ impl eframe::App for VCacheApp {
             // Conflict warning
             if self.monitor.active_apps.len() > 1 {
                 ui.colored_label(
-                    egui::Color32::YELLOW,
+                    egui::Color32::from_rgb(100, 149, 237),
                     format!("⚠ {}", T::conflict_warning(self.locale)),
                 );
                 ui.add_space(4.0);
@@ -373,7 +373,7 @@ impl eframe::App for VCacheApp {
                                 format!("✓ {}", T::status_active(l)),
                             );
                         } else if self.monitor.paused {
-                            ui.colored_label(egui::Color32::YELLOW, T::status_paused(l));
+                            ui.colored_label(egui::Color32::from_rgb(100, 149, 237), T::status_paused(l));
                         } else {
                             ui.colored_label(egui::Color32::GRAY, T::status_waiting(l));
                         }
