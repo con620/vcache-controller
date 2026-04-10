@@ -6,7 +6,7 @@ Automatically assigns CPU affinity so your games run on V-Cache cores. On single
 
 ## Features
 
-- **Auto-detection:** Identifies X3D CPU and calculates V-Cache core mask based on CCD topology
+- **Auto-detection:** Detects V-Cache cores via Windows cache topology API (`GetLogicalProcessorInformation`), with heuristic fallback
 - **Auto-apply:** Registered games are monitored and optimized automatically on launch
 - **System tray:** Runs in background with tray icon — green when V-Cache is active
 - **Simple:** Register a game once, forget about it
