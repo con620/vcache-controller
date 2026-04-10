@@ -130,7 +130,7 @@ impl eframe::App for VCacheApp {
         ctx.set_style(style);
 
         let l = self.locale;
-        let mut global_release = false;
+        let mut toggle_pause = false;
 
         // Periodic monitor tick
         let scan_interval = std::time::Duration::from_millis(self.config.settings.process_scan_interval_ms);
@@ -199,9 +199,18 @@ impl eframe::App for VCacheApp {
                         }
                     }
                     ui.separator();
-                    let has_active = self.monitor.current_vcache_app.is_some();
-                    if ui.add_enabled(has_active, egui::Button::new(T::btn_release_all(l))).clicked() {
-                        global_release = true;
+                    if self.monitor.paused {
+                        // Paused — show "Apply" button
+                        let has_games = !self.monitor.active_apps.is_empty();
+                        if ui.add_enabled(has_games, egui::Button::new(T::btn_apply_vcache(l))).clicked() {
+                            toggle_pause = true;
+                        }
+                    } else {
+                        // Active — show "Release" button
+                        let has_active = self.monitor.current_vcache_app.is_some();
+                        if ui.add_enabled(has_active, egui::Button::new(T::btn_release_all(l))).clicked() {
+                            toggle_pause = true;
+                        }
                     }
                 });
             });
@@ -266,8 +275,8 @@ impl eframe::App for VCacheApp {
                     if let Some(active) = self.monitor.active_apps.get(&app.name) {
                         if active.is_vcache_applied {
                             ui.colored_label(egui::Color32::GREEN, format!("✓ {}", T::status_active(l)));
-                        } else if self.monitor.manually_released.contains(&app.name) {
-                            ui.colored_label(egui::Color32::YELLOW, T::status_released(l));
+                        } else if self.monitor.paused {
+                            ui.colored_label(egui::Color32::YELLOW, T::status_paused(l));
                         } else {
                             ui.colored_label(egui::Color32::GRAY, T::status_waiting(l));
                         }
@@ -284,10 +293,16 @@ impl eframe::App for VCacheApp {
                 });
             }
 
-            // Handle global release
-            if global_release {
-                let events = self.monitor.release_all_manual();
-                self.handle_monitor_events(events);
+            // Handle pause toggle
+            if toggle_pause {
+                if self.monitor.paused {
+                    self.monitor.unpause();
+                    self.add_log(T::log_resumed(l));
+                } else {
+                    let events = self.monitor.pause();
+                    self.handle_monitor_events(events);
+                    self.add_log(T::log_paused(l));
+                }
             }
 
             let mut needs_reapply = false;

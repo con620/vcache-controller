@@ -1,7 +1,7 @@
 use crate::config::AppConfig;
 use crate::process::{self, AffinityResult, ProcessInfo};
 use chrono::Utc;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use tracing::info;
 
 #[derive(Debug, Clone)]
@@ -16,8 +16,8 @@ pub struct Monitor {
     pub active_apps: HashMap<String, ActiveApp>,
     pub vcache_mask: u64,
     pub current_vcache_app: Option<String>,
-    /// Games manually released by user — skip auto-apply until game restarts
-    pub manually_released: HashSet<String>,
+    /// Global pause — user manually released V-Cache, don't auto-apply until unpaused
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -36,26 +36,28 @@ impl Monitor {
             active_apps: HashMap::new(),
             vcache_mask,
             current_vcache_app: None,
-            manually_released: HashSet::new(),
+            paused: false,
         }
     }
 
-    /// Mark a game as manually released — monitor won't re-apply until game restarts
-    pub fn manual_release(&mut self, name: &str) -> Vec<MonitorEvent> {
+    /// Pause: release all V-Cache and stop auto-applying
+    pub fn pause(&mut self) -> Vec<MonitorEvent> {
+        self.paused = true;
         let mut events = Vec::new();
-        self.manually_released.insert(name.to_string());
-
-        if let Some(app) = self.active_apps.get_mut(name) {
+        for (name, app) in &mut self.active_apps {
             if app.is_vcache_applied {
                 let _ = process::reset_affinity(app.pid);
                 app.is_vcache_applied = false;
-                events.push(MonitorEvent::VCacheReleased { name: name.to_string() });
+                events.push(MonitorEvent::VCacheReleased { name: name.clone() });
             }
         }
-        if self.current_vcache_app.as_deref() == Some(name) {
-            self.current_vcache_app = None;
-        }
+        self.current_vcache_app = None;
         events
+    }
+
+    /// Unpause: resume auto-applying (next tick will pick up)
+    pub fn unpause(&mut self) {
+        self.paused = false;
     }
 
     pub fn tick(&mut self, config: &mut AppConfig) -> Vec<MonitorEvent> {
@@ -94,7 +96,6 @@ impl Monitor {
 
         for name in &exited {
             self.active_apps.remove(name);
-            self.manually_released.remove(name); // Clear manual release on exit
             if self.current_vcache_app.as_deref() == Some(name) {
                 self.current_vcache_app = None;
                 events.push(MonitorEvent::VCacheReleased { name: name.clone() });
@@ -102,8 +103,8 @@ impl Monitor {
             events.push(MonitorEvent::GameExited { name: name.clone() });
         }
 
-        // Apply V-Cache to the appropriate app
-        if self.current_vcache_app.is_none() && !self.active_apps.is_empty() {
+        // Apply V-Cache to the appropriate app (skip if paused)
+        if !self.paused && self.current_vcache_app.is_none() && !self.active_apps.is_empty() {
             let target = self.resolve_priority_by_list(config);
             if let Some(target_name) = target {
                 if let Some(app) = self.active_apps.get_mut(&target_name) {
@@ -164,21 +165,6 @@ impl Monitor {
         events
     }
 
-    /// Release all V-Cache and mark all active games as manually released
-    pub fn release_all_manual(&mut self) -> Vec<MonitorEvent> {
-        let mut events = Vec::new();
-        for (name, app) in &mut self.active_apps {
-            if app.is_vcache_applied {
-                let _ = process::reset_affinity(app.pid);
-                app.is_vcache_applied = false;
-                events.push(MonitorEvent::VCacheReleased { name: name.clone() });
-            }
-            self.manually_released.insert(name.clone());
-        }
-        self.current_vcache_app = None;
-        events
-    }
-
     pub fn release_all(&mut self) -> Vec<MonitorEvent> {
         let mut events = Vec::new();
         for (name, app) in &mut self.active_apps {
@@ -194,7 +180,7 @@ impl Monitor {
 
     pub fn resolve_priority_by_list(&self, config: &AppConfig) -> Option<String> {
         for app in &config.apps {
-            if self.active_apps.contains_key(&app.name) && !self.manually_released.contains(&app.name) {
+            if self.active_apps.contains_key(&app.name) {
                 return Some(app.name.clone());
             }
         }

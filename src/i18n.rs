@@ -201,6 +201,38 @@ impl T {
         }
     }
 
+    pub fn status_paused(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "(paused)",
+            Locale::Japanese => "(一時停止)",
+            Locale::Chinese => "(已暂停)",
+        }
+    }
+
+    pub fn btn_apply_vcache(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "Apply V-Cache",
+            Locale::Japanese => "キャッシュ適用",
+            Locale::Chinese => "应用V-Cache",
+        }
+    }
+
+    pub fn log_paused(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "V-Cache paused",
+            Locale::Japanese => "V-Cache一時停止",
+            Locale::Chinese => "V-Cache已暂停",
+        }
+    }
+
+    pub fn log_resumed(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "V-Cache resumed",
+            Locale::Japanese => "V-Cache再開",
+            Locale::Chinese => "V-Cache已恢复",
+        }
+    }
+
     pub fn btn_release_all(l: Locale) -> &'static str {
         match l {
             Locale::English => "Release V-Cache",
