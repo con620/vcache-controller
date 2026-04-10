@@ -164,6 +164,10 @@ impl Monitor {
     pub fn switch_priority(&mut self, name: &str) -> Vec<MonitorEvent> {
         let mut events = Vec::new();
 
+        if self.vcache_mask == 0 {
+            return events;
+        }
+
         if let Some(current) = &self.current_vcache_app {
             if let Some(app) = self.active_apps.get_mut(current) {
                 let _ = process::reset_affinity(app.pid, app.original_mask);

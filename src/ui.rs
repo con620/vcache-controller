@@ -411,8 +411,14 @@ impl eframe::App for VCacheApp {
                 self.config.move_app_down(idx);
                 needs_reapply = true;
             }
-            if let Some(name) = remove_name {
-                self.config.remove_app(&name);
+            if let Some(ref name) = remove_name {
+                // Release affinity if the removed app is currently active
+                if self.monitor.current_vcache_app.as_deref() == Some(name) {
+                    let events = self.monitor.release_all();
+                    self.handle_monitor_events(events);
+                }
+                self.monitor.active_apps.remove(name);
+                self.config.remove_app(name);
                 needs_reapply = true;
             }
             if needs_reapply {

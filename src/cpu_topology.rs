@@ -31,7 +31,7 @@ impl CpuTopology {
         let total_cores = num_logical_cores();
 
         // Detect L3 cache info from CPUID (for display)
-        let (vcache_l3_mb, all_vcache) = detect_l3_from_cpuid(&cpuid);
+        let (vcache_l3_mb, _) = detect_l3_from_cpuid(&cpuid);
 
         // Try OS-level V-Cache detection first (accurate per-CCD mask),
         // fall back to heuristic based on core count
@@ -44,9 +44,17 @@ impl CpuTopology {
             0
         };
 
+        // All cores have V-Cache if the mask covers every logical core
+        let all_cores_mask = if total_cores >= 64 {
+            u64::MAX
+        } else {
+            (1u64 << total_cores) - 1
+        };
+        let all_cores_vcache = vcache_mask != 0 && vcache_mask == all_cores_mask;
+
         info!(
-            "CPU: {} | X3D: {} | VM: {} | V-Cache mask: 0x{:X} | L3: {}MB",
-            model_name, is_x3d, is_vm, vcache_mask, vcache_l3_mb
+            "CPU: {} | X3D: {} | VM: {} | V-Cache mask: 0x{:X} | L3: {}MB | all_vcache: {}",
+            model_name, is_x3d, is_vm, vcache_mask, vcache_l3_mb, all_cores_vcache
         );
 
         Self {
@@ -56,7 +64,7 @@ impl CpuTopology {
             total_cores,
             vcache_core_mask: vcache_mask,
             vcache_l3_size_mb: vcache_l3_mb,
-            all_cores_vcache: all_vcache,
+            all_cores_vcache,
         }
     }
 
