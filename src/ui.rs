@@ -299,7 +299,7 @@ impl eframe::App for VCacheApp {
 
             if self.topology.is_vm {
                 ui.colored_label(
-                    egui::Color32::YELLOW,
+                    egui::Color32::from_rgb(100, 149, 237),
                     format!("⚠ {}", T::vm_warning(self.locale)),
                 );
             }
