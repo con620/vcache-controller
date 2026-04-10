@@ -78,14 +78,12 @@ pub fn set_autostart(enabled: bool) -> bool {
                 warn!("Failed to set autostart registry value");
                 false
             }
+        } else if RegDeleteValueW(key, &value_name).is_ok() {
+            info!("Autostart disabled");
+            true
         } else {
-            if RegDeleteValueW(key, &value_name).is_ok() {
-                info!("Autostart disabled");
-                true
-            } else {
-                warn!("Failed to delete autostart registry value");
-                false
-            }
+            warn!("Failed to delete autostart registry value");
+            false
         }
     }
 }
