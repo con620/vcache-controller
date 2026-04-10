@@ -5,9 +5,11 @@ use crate::monitor::{Monitor, MonitorEvent};
 use crate::notification::Notifier;
 use crate::process;
 use crate::process_filter::ProcessFilter;
+use crate::tray::{AppTray, TrayAction};
 use chrono::Utc;
 use eframe::egui;
 use std::path::PathBuf;
+use tray_icon::menu::MenuEvent;
 
 pub struct VCacheApp {
     pub config: AppConfig,
@@ -21,6 +23,7 @@ pub struct VCacheApp {
     pub last_process_refresh: std::time::Instant,
     pub last_monitor_tick: std::time::Instant,
     pub locale: Locale,
+    pub tray: Option<AppTray>,
 }
 
 impl VCacheApp {
@@ -29,6 +32,8 @@ impl VCacheApp {
         let notifier = Notifier::new(config.settings.show_notifications);
         let monitor = Monitor::new(topology.vcache_core_mask);
         let locale = config.settings.locale.unwrap_or_else(Locale::detect_system);
+        let autostart = crate::autostart::is_autostart_enabled();
+        let tray = AppTray::new(autostart, locale).ok();
 
         let mut app = Self {
             config,
@@ -42,6 +47,7 @@ impl VCacheApp {
             last_process_refresh: std::time::Instant::now(),
             last_monitor_tick: std::time::Instant::now(),
             locale,
+            tray,
         };
         app.add_log(&format!(
             "{} - {} {}",
@@ -144,6 +150,30 @@ impl eframe::App for VCacheApp {
         let l = self.locale;
         let mut toggle_pause = false;
 
+        // Handle tray menu events
+        if let Ok(event) = MenuEvent::receiver().try_recv() {
+            if let Some(ref tray) = self.tray {
+                match tray.handle_event(&event) {
+                    Some(TrayAction::ShowWindow) => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                    Some(TrayAction::ReleaseAll) => {
+                        if !self.monitor.paused {
+                            toggle_pause = true;
+                        }
+                    }
+                    Some(TrayAction::ToggleAutostart) => {
+                        let current = crate::autostart::is_autostart_enabled();
+                        crate::autostart::set_autostart(!current);
+                    }
+                    Some(TrayAction::Quit) => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    None => {}
+                }
+            }
+        }
+
         // Periodic monitor tick
         let scan_interval =
             std::time::Duration::from_millis(self.config.settings.process_scan_interval_ms);
@@ -154,6 +184,16 @@ impl eframe::App for VCacheApp {
         }
 
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
+
+        // Update tray icon state
+        if let Some(ref mut tray) = self.tray {
+            let is_active = self.monitor.current_vcache_app.is_some();
+            tray.set_active(
+                is_active,
+                self.monitor.current_vcache_app.as_deref(),
+                self.locale,
+            );
+        }
 
         // First run dialog
         if self.show_first_run {
