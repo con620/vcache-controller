@@ -228,6 +228,7 @@ impl eframe::App for VCacheApp {
             }
 
             let mut remove_name: Option<String> = None;
+            let mut release_name: Option<String> = None;
             let mut move_up_idx: Option<usize> = None;
             let mut move_down_idx: Option<usize> = None;
             let app_count = self.config.apps.len();
@@ -260,6 +261,9 @@ impl eframe::App for VCacheApp {
                     if let Some(active) = self.monitor.active_apps.get(&app.name) {
                         if active.is_vcache_applied {
                             ui.colored_label(egui::Color32::GREEN, format!("✓ {}", T::status_active(l)));
+                            if ui.button(T::btn_release(l)).clicked() {
+                                release_name = Some(app.name.clone());
+                            }
                         } else {
                             ui.colored_label(egui::Color32::GRAY, T::status_waiting(l));
                         }
@@ -274,6 +278,17 @@ impl eframe::App for VCacheApp {
                         remove_name = Some(app.name.clone());
                     }
                 });
+            }
+
+            // Handle release
+            if let Some(name) = release_name {
+                if let Some(app) = self.monitor.active_apps.get_mut(&name) {
+                    let _ = process::reset_affinity(app.pid);
+                    app.is_vcache_applied = false;
+                    self.monitor.current_vcache_app = None;
+                    self.add_log(&format!("{} {}", T::log_vcache_released(l), name));
+                    self.notifier.notify_vcache_released(&name, l);
+                }
             }
 
             let mut needs_reapply = false;
@@ -309,6 +324,7 @@ impl eframe::App for VCacheApp {
 
             // Running processes
             ui.strong(T::running_processes(l));
+            ui.label(T::search_hint(l));
 
             if self.last_process_refresh.elapsed() > std::time::Duration::from_secs(5) {
                 self.cached_processes = process::enumerate_processes();

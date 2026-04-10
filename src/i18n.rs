@@ -185,11 +185,27 @@ impl T {
         }
     }
 
+    pub fn btn_release(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "Release",
+            Locale::Japanese => "解除",
+            Locale::Chinese => "释放",
+        }
+    }
+
     pub fn btn_add_app(l: Locale) -> &'static str {
         match l {
             Locale::English => "+ Add App",
             Locale::Japanese => "+ アプリを追加",
             Locale::Chinese => "+ 添加应用",
+        }
+    }
+
+    pub fn search_hint(l: Locale) -> &'static str {
+        match l {
+            Locale::English => "Filter by process name. Use '+ Add App' for unlisted games.",
+            Locale::Japanese => "プロセス名で絞り込み。一覧にないゲームは「+ アプリを追加」から.exeを指定",
+            Locale::Chinese => "按进程名筛选。未列出的游戏请使用「+ 添加应用」指定.exe",
         }
     }
 
