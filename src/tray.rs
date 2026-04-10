@@ -1,5 +1,5 @@
-use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, CheckMenuItem};
-use tray_icon::{TrayIcon, TrayIconBuilder, Icon};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 pub enum TrayAction {
     ShowWindow,

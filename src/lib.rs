@@ -1,7 +1,7 @@
 pub mod autostart;
 pub mod config;
-pub mod i18n;
 pub mod cpu_topology;
+pub mod i18n;
 pub mod monitor;
 pub mod notification;
 pub mod process;

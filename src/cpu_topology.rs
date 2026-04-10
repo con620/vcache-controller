@@ -35,7 +35,11 @@ impl CpuTopology {
 
         // For X3D, generate mask for all cores (single CCD) or detect via cache topology
         let vcache_mask = if is_x3d {
-            if total_cores >= 64 { u64::MAX } else { (1u64 << total_cores) - 1 }
+            if total_cores >= 64 {
+                u64::MAX
+            } else {
+                (1u64 << total_cores) - 1
+            }
         } else {
             0
         };

@@ -22,12 +22,26 @@ pub struct Monitor {
 
 #[derive(Debug, Clone)]
 pub enum MonitorEvent {
-    GameDetected { name: String, pid: u32 },
-    VCacheApplied { name: String },
-    VCacheApplyFailed { name: String, reason: AffinityResult },
-    VCacheReleased { name: String },
-    GameExited { name: String },
-    ConflictDetected { running: Vec<String> },
+    GameDetected {
+        name: String,
+        pid: u32,
+    },
+    VCacheApplied {
+        name: String,
+    },
+    VCacheApplyFailed {
+        name: String,
+        reason: AffinityResult,
+    },
+    VCacheReleased {
+        name: String,
+    },
+    GameExited {
+        name: String,
+    },
+    ConflictDetected {
+        running: Vec<String>,
+    },
 }
 
 impl Monitor {
@@ -113,7 +127,9 @@ impl Monitor {
                         AffinityResult::Success => {
                             app.is_vcache_applied = true;
                             self.current_vcache_app = Some(target_name.clone());
-                            if let Some(cfg_app) = config.apps.iter_mut().find(|a| a.name == target_name) {
+                            if let Some(cfg_app) =
+                                config.apps.iter_mut().find(|a| a.name == target_name)
+                            {
                                 cfg_app.last_used = Utc::now();
                             }
                             events.push(MonitorEvent::VCacheApplied { name: target_name });

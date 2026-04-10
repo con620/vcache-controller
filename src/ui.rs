@@ -43,7 +43,12 @@ impl VCacheApp {
             last_monitor_tick: std::time::Instant::now(),
             locale,
         };
-        app.add_log(&format!("{} - {} {}", T::log_started(app.locale), topology.model_name, T::log_detected(app.locale)));
+        app.add_log(&format!(
+            "{} - {} {}",
+            T::log_started(app.locale),
+            topology.model_name,
+            T::log_detected(app.locale)
+        ));
         app
     }
 
@@ -113,10 +118,17 @@ impl VCacheApp {
     fn register_from_process(&mut self, proc_info: &process::ProcessInfo) {
         let app = RegisteredApp {
             name: proc_info.name.clone(),
-            path: proc_info.path.clone().unwrap_or_else(|| PathBuf::from(&proc_info.name)),
+            path: proc_info
+                .path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(&proc_info.name)),
             last_used: Utc::now(),
         };
-        self.add_log(&format!("{} {}", proc_info.name, T::log_registered(self.locale)));
+        self.add_log(&format!(
+            "{} {}",
+            proc_info.name,
+            T::log_registered(self.locale)
+        ));
         self.config.add_app(app);
         self.config.save().ok();
     }
@@ -133,7 +145,8 @@ impl eframe::App for VCacheApp {
         let mut toggle_pause = false;
 
         // Periodic monitor tick
-        let scan_interval = std::time::Duration::from_millis(self.config.settings.process_scan_interval_ms);
+        let scan_interval =
+            std::time::Duration::from_millis(self.config.settings.process_scan_interval_ms);
         if self.last_monitor_tick.elapsed() >= scan_interval {
             let events = self.monitor.tick(&mut self.config);
             self.handle_monitor_events(events);
@@ -153,7 +166,10 @@ impl eframe::App for VCacheApp {
                     ui.horizontal(|ui| {
                         ui.label(T::language(l));
                         for loc in Locale::all() {
-                            if ui.selectable_label(self.locale == *loc, loc.label()).clicked() {
+                            if ui
+                                .selectable_label(self.locale == *loc, loc.label())
+                                .clicked()
+                            {
                                 self.locale = *loc;
                                 self.config.settings.locale = Some(*loc);
                             }
@@ -192,7 +208,10 @@ impl eframe::App for VCacheApp {
                 ui.heading(T::app_title(l));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     for loc in Locale::all().iter().rev() {
-                        if ui.selectable_label(self.locale == *loc, loc.label()).clicked() {
+                        if ui
+                            .selectable_label(self.locale == *loc, loc.label())
+                            .clicked()
+                        {
                             self.locale = *loc;
                             self.config.settings.locale = Some(*loc);
                             self.config.save().ok();
@@ -202,13 +221,19 @@ impl eframe::App for VCacheApp {
                     if self.monitor.paused {
                         // Paused — show "Apply" button
                         let has_games = !self.monitor.active_apps.is_empty();
-                        if ui.add_enabled(has_games, egui::Button::new(T::btn_apply_vcache(l))).clicked() {
+                        if ui
+                            .add_enabled(has_games, egui::Button::new(T::btn_apply_vcache(l)))
+                            .clicked()
+                        {
                             toggle_pause = true;
                         }
                     } else {
                         // Active — show "Release" button
                         let has_active = self.monitor.current_vcache_app.is_some();
-                        if ui.add_enabled(has_active, egui::Button::new(T::btn_release_all(l))).clicked() {
+                        if ui
+                            .add_enabled(has_active, egui::Button::new(T::btn_release_all(l)))
+                            .clicked()
+                        {
                             toggle_pause = true;
                         }
                     }
@@ -222,7 +247,10 @@ impl eframe::App for VCacheApp {
             ));
 
             if self.topology.is_vm {
-                ui.colored_label(egui::Color32::YELLOW, format!("⚠ {}", T::vm_warning(self.locale)));
+                ui.colored_label(
+                    egui::Color32::YELLOW,
+                    format!("⚠ {}", T::vm_warning(self.locale)),
+                );
             }
 
             ui.add_space(8.0);
@@ -230,13 +258,21 @@ impl eframe::App for VCacheApp {
 
             // Conflict warning
             if self.monitor.active_apps.len() > 1 {
-                ui.colored_label(egui::Color32::YELLOW, format!("⚠ {}", T::conflict_warning(self.locale)));
+                ui.colored_label(
+                    egui::Color32::YELLOW,
+                    format!("⚠ {}", T::conflict_warning(self.locale)),
+                );
                 ui.add_space(4.0);
             }
 
             // Game list
             let l = self.locale;
-            ui.strong(format!("{} ({} {})", T::game_list(l), self.config.apps.len(), T::items(l)));
+            ui.strong(format!(
+                "{} ({} {})",
+                T::game_list(l),
+                self.config.apps.len(),
+                T::items(l)
+            ));
 
             if self.monitor.active_apps.len() > 1 {
                 ui.label(T::priority_hint(l));
@@ -274,7 +310,10 @@ impl eframe::App for VCacheApp {
 
                     if let Some(active) = self.monitor.active_apps.get(&app.name) {
                         if active.is_vcache_applied {
-                            ui.colored_label(egui::Color32::GREEN, format!("✓ {}", T::status_active(l)));
+                            ui.colored_label(
+                                egui::Color32::GREEN,
+                                format!("✓ {}", T::status_active(l)),
+                            );
                         } else if self.monitor.paused {
                             ui.colored_label(egui::Color32::YELLOW, T::status_paused(l));
                         } else {
@@ -350,7 +389,8 @@ impl eframe::App for VCacheApp {
                 ui.text_edit_singleline(&mut self.filter_text);
             });
 
-            let registered_names: Vec<String> = self.config.apps.iter().map(|a| a.name.clone()).collect();
+            let registered_names: Vec<String> =
+                self.config.apps.iter().map(|a| a.name.clone()).collect();
             let unregistered: Vec<process::ProcessInfo> = self
                 .cached_processes
                 .iter()

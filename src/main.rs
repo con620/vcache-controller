@@ -8,8 +8,8 @@ fn main() {
     // Multi-instance check
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::System::Threading::CreateMutexW;
         use windows::core::HSTRING;
+        use windows::Win32::System::Threading::CreateMutexW;
 
         let mutex_name = HSTRING::from("Global\\vcache-controller");
         unsafe {
@@ -32,7 +32,11 @@ fn main() {
 
     // Detect CPU topology
     let topology = CpuTopology::detect();
-    tracing::info!("CPU: {} | V-Cache mask: 0x{:X}", topology.model_name, topology.vcache_core_mask);
+    tracing::info!(
+        "CPU: {} | V-Cache mask: 0x{:X}",
+        topology.model_name,
+        topology.vcache_core_mask
+    );
 
     // Load config
     let config = AppConfig::load();
@@ -60,11 +64,13 @@ fn main() {
                     "meiryo".to_owned(),
                     std::sync::Arc::new(egui::FontData::from_owned(font_data)),
                 );
-                fonts.families
+                fonts
+                    .families
                     .get_mut(&egui::FontFamily::Proportional)
                     .unwrap()
                     .insert(0, "meiryo".to_owned());
-                fonts.families
+                fonts
+                    .families
                     .get_mut(&egui::FontFamily::Monospace)
                     .unwrap()
                     .insert(0, "meiryo".to_owned());
@@ -73,5 +79,6 @@ fn main() {
 
             Ok(Box::new(app))
         }),
-    ).unwrap();
+    )
+    .unwrap();
 }

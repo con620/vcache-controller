@@ -41,8 +41,8 @@ impl Locale {
                 let langid = windows::Win32::Globalization::GetUserDefaultUILanguage();
                 let primary = langid & 0x3FF;
                 match primary {
-                    0x11 => return Locale::Japanese,  // Japanese
-                    0x04 => return Locale::Chinese,   // Chinese
+                    0x11 => return Locale::Japanese, // Japanese
+                    0x04 => return Locale::Chinese,  // Chinese
                     _ => {}
                 }
             }
@@ -260,7 +260,9 @@ impl T {
     pub fn search_hint(l: Locale) -> &'static str {
         match l {
             Locale::English => "Filter by process name. Use '+ Add App' for unlisted games.",
-            Locale::Japanese => "プロセス名で絞り込み。一覧にないゲームは「+ アプリを追加」から.exeを指定",
+            Locale::Japanese => {
+                "プロセス名で絞り込み。一覧にないゲームは「+ アプリを追加」から.exeを指定"
+            }
             Locale::Chinese => "按进程名筛选。未列出的游戏请使用「+ 添加应用」指定.exe",
         }
     }
