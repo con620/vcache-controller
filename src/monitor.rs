@@ -9,6 +9,7 @@ pub struct ActiveApp {
     pub name: String,
     pub pid: u32,
     pub is_vcache_applied: bool,
+    pub original_mask: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -22,12 +23,26 @@ pub struct Monitor {
 
 #[derive(Debug, Clone)]
 pub enum MonitorEvent {
-    GameDetected { name: String, pid: u32 },
-    VCacheApplied { name: String },
-    VCacheApplyFailed { name: String, reason: AffinityResult },
-    VCacheReleased { name: String },
-    GameExited { name: String },
-    ConflictDetected { running: Vec<String> },
+    GameDetected {
+        name: String,
+        pid: u32,
+    },
+    VCacheApplied {
+        name: String,
+    },
+    VCacheApplyFailed {
+        name: String,
+        reason: AffinityResult,
+    },
+    VCacheReleased {
+        name: String,
+    },
+    GameExited {
+        name: String,
+    },
+    ConflictDetected {
+        running: Vec<String>,
+    },
 }
 
 impl Monitor {
@@ -46,7 +61,7 @@ impl Monitor {
         let mut events = Vec::new();
         for (name, app) in &mut self.active_apps {
             if app.is_vcache_applied {
-                let _ = process::reset_affinity(app.pid);
+                let _ = process::reset_affinity(app.pid, app.original_mask);
                 app.is_vcache_applied = false;
                 events.push(MonitorEvent::VCacheReleased { name: name.clone() });
             }
@@ -69,14 +84,16 @@ impl Monitor {
             if self.active_apps.contains_key(&app.name) {
                 continue;
             }
-            if let Some(proc) = find_process_by_name(&all_procs, &app.name) {
+            if let Some(proc) = find_process_by_path(&all_procs, &app.name, &app.path) {
                 info!("Detected registered game: {} (PID {})", app.name, proc.pid);
+                let original_mask = process::get_affinity(proc.pid);
                 self.active_apps.insert(
                     app.name.clone(),
                     ActiveApp {
                         name: app.name.clone(),
                         pid: proc.pid,
                         is_vcache_applied: false,
+                        original_mask,
                     },
                 );
                 events.push(MonitorEvent::GameDetected {
@@ -103,8 +120,12 @@ impl Monitor {
             events.push(MonitorEvent::GameExited { name: name.clone() });
         }
 
-        // Apply V-Cache to the appropriate app (skip if paused)
-        if !self.paused && self.current_vcache_app.is_none() && !self.active_apps.is_empty() {
+        // Apply V-Cache to the appropriate app (skip if paused or mask is 0)
+        if !self.paused
+            && self.vcache_mask != 0
+            && self.current_vcache_app.is_none()
+            && !self.active_apps.is_empty()
+        {
             let target = self.resolve_priority_by_list(config);
             if let Some(target_name) = target {
                 if let Some(app) = self.active_apps.get_mut(&target_name) {
@@ -113,7 +134,9 @@ impl Monitor {
                         AffinityResult::Success => {
                             app.is_vcache_applied = true;
                             self.current_vcache_app = Some(target_name.clone());
-                            if let Some(cfg_app) = config.apps.iter_mut().find(|a| a.name == target_name) {
+                            if let Some(cfg_app) =
+                                config.apps.iter_mut().find(|a| a.name == target_name)
+                            {
                                 cfg_app.last_used = Utc::now();
                             }
                             events.push(MonitorEvent::VCacheApplied { name: target_name });
@@ -141,9 +164,13 @@ impl Monitor {
     pub fn switch_priority(&mut self, name: &str) -> Vec<MonitorEvent> {
         let mut events = Vec::new();
 
+        if self.vcache_mask == 0 {
+            return events;
+        }
+
         if let Some(current) = &self.current_vcache_app {
             if let Some(app) = self.active_apps.get_mut(current) {
-                let _ = process::reset_affinity(app.pid);
+                let _ = process::reset_affinity(app.pid, app.original_mask);
                 app.is_vcache_applied = false;
                 events.push(MonitorEvent::VCacheReleased {
                     name: current.clone(),
@@ -169,7 +196,7 @@ impl Monitor {
         let mut events = Vec::new();
         for (name, app) in &mut self.active_apps {
             if app.is_vcache_applied {
-                let _ = process::reset_affinity(app.pid);
+                let _ = process::reset_affinity(app.pid, app.original_mask);
                 app.is_vcache_applied = false;
                 events.push(MonitorEvent::VCacheReleased { name: name.clone() });
             }
@@ -188,7 +215,29 @@ impl Monitor {
     }
 }
 
-fn find_process_by_name<'a>(procs: &'a [ProcessInfo], name: &str) -> Option<&'a ProcessInfo> {
-    let name_lower = name.to_lowercase();
-    procs.iter().find(|p| p.name.to_lowercase() == name_lower)
+/// Match process by full path (preferred) or fall back to exe name.
+/// Path comparison is case-insensitive (Windows paths).
+pub fn find_process_by_path<'a>(
+    procs: &'a [ProcessInfo],
+    exe_name: &str,
+    registered_path: &std::path::Path,
+) -> Option<&'a ProcessInfo> {
+    let registered_lower = registered_path.to_string_lossy().to_lowercase();
+    let name_lower = exe_name.to_lowercase();
+
+    // First: try exact path match (case-insensitive)
+    if let Some(p) = procs.iter().find(|p| {
+        if let Some(ref path) = p.path {
+            path.to_string_lossy().to_lowercase() == registered_lower
+        } else {
+            false
+        }
+    }) {
+        return Some(p);
+    }
+
+    // Fallback: name-only match (for processes where path couldn't be read)
+    procs
+        .iter()
+        .find(|p| p.path.is_none() && p.name.to_lowercase() == name_lower)
 }

@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub enum Locale {
+    #[default]
     English,
     Japanese,
     Chinese,
@@ -41,18 +42,12 @@ impl Locale {
                 let langid = windows::Win32::Globalization::GetUserDefaultUILanguage();
                 let primary = langid & 0x3FF;
                 match primary {
-                    0x11 => return Locale::Japanese,  // Japanese
-                    0x04 => return Locale::Chinese,   // Chinese
+                    0x11 => return Locale::Japanese, // Japanese
+                    0x04 => return Locale::Chinese,  // Chinese
                     _ => {}
                 }
             }
         }
-        Locale::English
-    }
-}
-
-impl Default for Locale {
-    fn default() -> Self {
         Locale::English
     }
 }
@@ -260,7 +255,9 @@ impl T {
     pub fn search_hint(l: Locale) -> &'static str {
         match l {
             Locale::English => "Filter by process name. Use '+ Add App' for unlisted games.",
-            Locale::Japanese => "プロセス名で絞り込み。一覧にないゲームは「+ アプリを追加」から.exeを指定",
+            Locale::Japanese => {
+                "プロセス名で絞り込み。一覧にないゲームは「+ アプリを追加」から.exeを指定"
+            }
             Locale::Chinese => "按进程名筛选。未列出的游戏请使用「+ 添加应用」指定.exe",
         }
     }
@@ -302,6 +299,18 @@ impl T {
             Locale::English => "Virtual environment detected - may not work correctly",
             Locale::Japanese => "仮想環境では正確に動作しない可能性があります",
             Locale::Chinese => "检测到虚拟环境 - 可能无法正常工作",
+        }
+    }
+
+    pub fn unsupported_cpu(l: Locale) -> &'static str {
+        match l {
+            Locale::English => {
+                "Unsupported CPU - V-Cache cores not detected. Affinity will not be applied."
+            }
+            Locale::Japanese => {
+                "非対応CPU - V-Cacheコアが検出できません。アフィニティは適用されません。"
+            }
+            Locale::Chinese => "不支持的CPU - 未检测到V-Cache核心。将不会应用亲和性。",
         }
     }
 

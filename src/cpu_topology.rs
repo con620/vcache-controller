@@ -30,19 +30,31 @@ impl CpuTopology {
 
         let total_cores = num_logical_cores();
 
-        // Detect L3 cache info from CPUID
-        let (vcache_l3_mb, all_vcache) = detect_l3_from_cpuid(&cpuid);
+        // Detect L3 cache info from CPUID (for display)
+        let (vcache_l3_mb, _) = detect_l3_from_cpuid(&cpuid);
 
-        // For X3D, generate mask for all cores (single CCD) or detect via cache topology
+        // Try OS-level V-Cache detection first (accurate per-CCD mask),
+        // fall back to heuristic based on core count
         let vcache_mask = if is_x3d {
-            if total_cores >= 64 { u64::MAX } else { (1u64 << total_cores) - 1 }
+            detect_vcache_mask_from_os().unwrap_or_else(|| {
+                warn!("OS cache topology unavailable, using core count heuristic");
+                compute_vcache_mask(true, total_cores)
+            })
         } else {
             0
         };
 
+        // All cores have V-Cache if the mask covers every logical core
+        let all_cores_mask = if total_cores >= 64 {
+            u64::MAX
+        } else {
+            (1u64 << total_cores) - 1
+        };
+        let all_cores_vcache = vcache_mask != 0 && vcache_mask == all_cores_mask;
+
         info!(
-            "CPU: {} | X3D: {} | VM: {} | V-Cache mask: 0x{:X} | L3: {}MB",
-            model_name, is_x3d, is_vm, vcache_mask, vcache_l3_mb
+            "CPU: {} | X3D: {} | VM: {} | V-Cache mask: 0x{:X} | L3: {}MB | all_vcache: {}",
+            model_name, is_x3d, is_vm, vcache_mask, vcache_l3_mb, all_cores_vcache
         );
 
         Self {
@@ -52,7 +64,7 @@ impl CpuTopology {
             total_cores,
             vcache_core_mask: vcache_mask,
             vcache_l3_size_mb: vcache_l3_mb,
-            all_cores_vcache: all_vcache,
+            all_cores_vcache,
         }
     }
 
@@ -60,6 +72,91 @@ impl CpuTopology {
     pub fn with_manual_mask(mut self, mask: u64) -> Self {
         self.vcache_core_mask = mask;
         self
+    }
+}
+
+/// Detect V-Cache core mask via Windows GetLogicalProcessorInformation.
+///
+/// Queries L3 cache entries from the OS. L3 caches >= 64MB are assumed to be
+/// V-Cache CCDs. Returns the combined processor mask for all V-Cache L3 groups.
+#[cfg(target_os = "windows")]
+fn detect_vcache_mask_from_os() -> Option<u64> {
+    use windows::Win32::System::SystemInformation::{
+        GetLogicalProcessorInformation, RelationCache, SYSTEM_LOGICAL_PROCESSOR_INFORMATION,
+    };
+
+    unsafe {
+        // First call to get required buffer size
+        let mut size: u32 = 0;
+        let _ = GetLogicalProcessorInformation(None, &mut size);
+
+        if size == 0 {
+            return None;
+        }
+
+        let count = size as usize / std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION>();
+        let mut buffer = vec![SYSTEM_LOGICAL_PROCESSOR_INFORMATION::default(); count];
+
+        if GetLogicalProcessorInformation(Some(buffer.as_mut_ptr()), &mut size).is_err() {
+            return None;
+        }
+
+        let mut vcache_mask: u64 = 0;
+        let mut max_l3_size: u32 = 0;
+
+        for info in &buffer {
+            if info.Relationship == RelationCache {
+                let cache = info.Anonymous.Cache;
+                if cache.Level == 3 {
+                    info!(
+                        "L3 cache: {} MB, processor mask: 0x{:X}",
+                        cache.Size / (1024 * 1024),
+                        info.ProcessorMask
+                    );
+                    if cache.Size > max_l3_size {
+                        max_l3_size = cache.Size;
+                    }
+                    // V-Cache L3 is >= 64MB (96MB on 9800X3D, 64MB on 7800X3D)
+                    if cache.Size >= 64 * 1024 * 1024 {
+                        vcache_mask |= info.ProcessorMask as u64;
+                    }
+                }
+            }
+        }
+
+        if vcache_mask != 0 {
+            info!("OS-detected V-Cache mask: 0x{:X}", vcache_mask);
+            Some(vcache_mask)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn detect_vcache_mask_from_os() -> Option<u64> {
+    None
+}
+
+/// Heuristic fallback: compute V-Cache core mask from core count.
+///
+/// Single-CCD X3D (<=16 logical cores): all cores have V-Cache.
+/// Dual-CCD X3D (>16 logical cores): assume CCD0 (first half) has V-Cache.
+pub fn compute_vcache_mask(is_x3d: bool, total_logical_cores: u32) -> u64 {
+    if !is_x3d {
+        return 0;
+    }
+
+    let vcache_cores = if total_logical_cores > 16 {
+        total_logical_cores / 2
+    } else {
+        total_logical_cores
+    };
+
+    if vcache_cores >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << vcache_cores) - 1
     }
 }
 

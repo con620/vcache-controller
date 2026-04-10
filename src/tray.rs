@@ -1,5 +1,6 @@
-use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, CheckMenuItem};
-use tray_icon::{TrayIcon, TrayIconBuilder, Icon};
+use crate::i18n::{Locale, T};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 pub enum TrayAction {
     ShowWindow,
@@ -17,13 +18,17 @@ pub struct AppTray {
 }
 
 impl AppTray {
-    pub fn new(autostart_checked: bool) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(
+        autostart_checked: bool,
+        locale: Locale,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let menu = Menu::new();
 
-        let show_window = MenuItem::new("ウィンドウを開く", true, None);
-        let release_all = MenuItem::new("全解除", true, None);
-        let autostart = CheckMenuItem::new("Windows起動時に実行", true, autostart_checked, None);
-        let quit = MenuItem::new("終了", true, None);
+        let show_window = MenuItem::new(T::tray_open_window(locale), true, None);
+        let release_all = MenuItem::new(T::tray_release_all(locale), true, None);
+        let autostart =
+            CheckMenuItem::new(T::tray_autostart(locale), true, autostart_checked, None);
+        let quit = MenuItem::new(T::tray_quit(locale), true, None);
 
         let show_window_id = show_window.id().clone();
         let release_all_id = release_all.id().clone();
@@ -41,7 +46,7 @@ impl AppTray {
 
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("vcache-controller - 待機中")
+            .with_tooltip(T::tray_tooltip_idle(locale))
             .with_icon(icon)
             .build()?;
 
@@ -54,11 +59,15 @@ impl AppTray {
         })
     }
 
-    pub fn set_active(&mut self, active: bool, app_name: Option<&str>) {
+    pub fn set_active(&mut self, active: bool, app_name: Option<&str>, locale: Locale) {
         let tooltip = if active {
-            format!("V-Cache適用中: {}", app_name.unwrap_or(""))
+            format!(
+                "{} {}",
+                T::tray_tooltip_active(locale),
+                app_name.unwrap_or("")
+            )
         } else {
-            "vcache-controller - 待機中".to_string()
+            T::tray_tooltip_idle(locale).to_string()
         };
 
         let icon = if active {

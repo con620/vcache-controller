@@ -1,23 +1,42 @@
-name: Build
+name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [master]
 
 jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
   build:
+    needs: check
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release
+      - name: Generate SHA256
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash target/release/vcache-controller.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  vcache-controller.exe" | Out-File -Encoding ascii target/release/vcache-controller.exe.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: vcache-controller
-          path: target/release/vcache-controller.exe
+          path: |
+            target/release/vcache-controller.exe
+            target/release/vcache-controller.exe.sha256
 
   release:
     needs: build
@@ -31,4 +50,6 @@ jobs:
           name: vcache-controller
       - uses: softprops/action-gh-release@v2
         with:
-          files: vcache-controller.exe
+          files: |
+            vcache-controller.exe
+            vcache-controller.exe.sha256

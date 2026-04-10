@@ -5,9 +5,11 @@ use crate::monitor::{Monitor, MonitorEvent};
 use crate::notification::Notifier;
 use crate::process;
 use crate::process_filter::ProcessFilter;
+use crate::tray::{AppTray, TrayAction};
 use chrono::Utc;
 use eframe::egui;
 use std::path::PathBuf;
+use tray_icon::menu::MenuEvent;
 
 pub struct VCacheApp {
     pub config: AppConfig,
@@ -21,6 +23,8 @@ pub struct VCacheApp {
     pub last_process_refresh: std::time::Instant,
     pub last_monitor_tick: std::time::Instant,
     pub locale: Locale,
+    pub tray: Option<AppTray>,
+    pub should_quit: bool,
 }
 
 impl VCacheApp {
@@ -29,6 +33,8 @@ impl VCacheApp {
         let notifier = Notifier::new(config.settings.show_notifications);
         let monitor = Monitor::new(topology.vcache_core_mask);
         let locale = config.settings.locale.unwrap_or_else(Locale::detect_system);
+        let autostart = crate::autostart::is_autostart_enabled();
+        let tray = AppTray::new(autostart, locale).ok();
 
         let mut app = Self {
             config,
@@ -42,8 +48,15 @@ impl VCacheApp {
             last_process_refresh: std::time::Instant::now(),
             last_monitor_tick: std::time::Instant::now(),
             locale,
+            tray,
+            should_quit: false,
         };
-        app.add_log(&format!("{} - {} {}", T::log_started(app.locale), topology.model_name, T::log_detected(app.locale)));
+        app.add_log(&format!(
+            "{} - {} {}",
+            T::log_started(app.locale),
+            topology.model_name,
+            T::log_detected(app.locale)
+        ));
         app
     }
 
@@ -113,10 +126,17 @@ impl VCacheApp {
     fn register_from_process(&mut self, proc_info: &process::ProcessInfo) {
         let app = RegisteredApp {
             name: proc_info.name.clone(),
-            path: proc_info.path.clone().unwrap_or_else(|| PathBuf::from(&proc_info.name)),
+            path: proc_info
+                .path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(&proc_info.name)),
             last_used: Utc::now(),
         };
-        self.add_log(&format!("{} {}", proc_info.name, T::log_registered(self.locale)));
+        self.add_log(&format!(
+            "{} {}",
+            proc_info.name,
+            T::log_registered(self.locale)
+        ));
         self.config.add_app(app);
         self.config.save().ok();
     }
@@ -129,11 +149,45 @@ impl eframe::App for VCacheApp {
         style.interaction.interact_radius = 8.0;
         ctx.set_style(style);
 
+        // Minimize to tray on window close (unless Quit was selected)
+        if ctx.input(|i| i.viewport().close_requested()) && !self.should_quit && self.tray.is_some()
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+
         let l = self.locale;
         let mut toggle_pause = false;
 
+        // Handle tray menu events
+        if let Ok(event) = MenuEvent::receiver().try_recv() {
+            if let Some(ref tray) = self.tray {
+                match tray.handle_event(&event) {
+                    Some(TrayAction::ShowWindow) => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                    Some(TrayAction::ReleaseAll) => {
+                        if !self.monitor.paused {
+                            toggle_pause = true;
+                        }
+                    }
+                    Some(TrayAction::ToggleAutostart) => {
+                        let current = crate::autostart::is_autostart_enabled();
+                        crate::autostart::set_autostart(!current);
+                    }
+                    Some(TrayAction::Quit) => {
+                        self.should_quit = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    None => {}
+                }
+            }
+        }
+
         // Periodic monitor tick
-        let scan_interval = std::time::Duration::from_millis(self.config.settings.process_scan_interval_ms);
+        let scan_interval =
+            std::time::Duration::from_millis(self.config.settings.process_scan_interval_ms);
         if self.last_monitor_tick.elapsed() >= scan_interval {
             let events = self.monitor.tick(&mut self.config);
             self.handle_monitor_events(events);
@@ -141,6 +195,16 @@ impl eframe::App for VCacheApp {
         }
 
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
+
+        // Update tray icon state
+        if let Some(ref mut tray) = self.tray {
+            let is_active = self.monitor.current_vcache_app.is_some();
+            tray.set_active(
+                is_active,
+                self.monitor.current_vcache_app.as_deref(),
+                self.locale,
+            );
+        }
 
         // First run dialog
         if self.show_first_run {
@@ -153,7 +217,10 @@ impl eframe::App for VCacheApp {
                     ui.horizontal(|ui| {
                         ui.label(T::language(l));
                         for loc in Locale::all() {
-                            if ui.selectable_label(self.locale == *loc, loc.label()).clicked() {
+                            if ui
+                                .selectable_label(self.locale == *loc, loc.label())
+                                .clicked()
+                            {
                                 self.locale = *loc;
                                 self.config.settings.locale = Some(*loc);
                             }
@@ -192,7 +259,10 @@ impl eframe::App for VCacheApp {
                 ui.heading(T::app_title(l));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     for loc in Locale::all().iter().rev() {
-                        if ui.selectable_label(self.locale == *loc, loc.label()).clicked() {
+                        if ui
+                            .selectable_label(self.locale == *loc, loc.label())
+                            .clicked()
+                        {
                             self.locale = *loc;
                             self.config.settings.locale = Some(*loc);
                             self.config.save().ok();
@@ -202,13 +272,19 @@ impl eframe::App for VCacheApp {
                     if self.monitor.paused {
                         // Paused — show "Apply" button
                         let has_games = !self.monitor.active_apps.is_empty();
-                        if ui.add_enabled(has_games, egui::Button::new(T::btn_apply_vcache(l))).clicked() {
+                        if ui
+                            .add_enabled(has_games, egui::Button::new(T::btn_apply_vcache(l)))
+                            .clicked()
+                        {
                             toggle_pause = true;
                         }
                     } else {
                         // Active — show "Release" button
                         let has_active = self.monitor.current_vcache_app.is_some();
-                        if ui.add_enabled(has_active, egui::Button::new(T::btn_release_all(l))).clicked() {
+                        if ui
+                            .add_enabled(has_active, egui::Button::new(T::btn_release_all(l)))
+                            .clicked()
+                        {
                             toggle_pause = true;
                         }
                     }
@@ -222,7 +298,17 @@ impl eframe::App for VCacheApp {
             ));
 
             if self.topology.is_vm {
-                ui.colored_label(egui::Color32::YELLOW, format!("⚠ {}", T::vm_warning(self.locale)));
+                ui.colored_label(
+                    egui::Color32::YELLOW,
+                    format!("⚠ {}", T::vm_warning(self.locale)),
+                );
+            }
+
+            if self.topology.vcache_core_mask == 0 {
+                ui.colored_label(
+                    egui::Color32::RED,
+                    format!("⚠ {}", T::unsupported_cpu(self.locale)),
+                );
             }
 
             ui.add_space(8.0);
@@ -230,13 +316,21 @@ impl eframe::App for VCacheApp {
 
             // Conflict warning
             if self.monitor.active_apps.len() > 1 {
-                ui.colored_label(egui::Color32::YELLOW, format!("⚠ {}", T::conflict_warning(self.locale)));
+                ui.colored_label(
+                    egui::Color32::YELLOW,
+                    format!("⚠ {}", T::conflict_warning(self.locale)),
+                );
                 ui.add_space(4.0);
             }
 
             // Game list
             let l = self.locale;
-            ui.strong(format!("{} ({} {})", T::game_list(l), self.config.apps.len(), T::items(l)));
+            ui.strong(format!(
+                "{} ({} {})",
+                T::game_list(l),
+                self.config.apps.len(),
+                T::items(l)
+            ));
 
             if self.monitor.active_apps.len() > 1 {
                 ui.label(T::priority_hint(l));
@@ -274,7 +368,10 @@ impl eframe::App for VCacheApp {
 
                     if let Some(active) = self.monitor.active_apps.get(&app.name) {
                         if active.is_vcache_applied {
-                            ui.colored_label(egui::Color32::GREEN, format!("✓ {}", T::status_active(l)));
+                            ui.colored_label(
+                                egui::Color32::GREEN,
+                                format!("✓ {}", T::status_active(l)),
+                            );
                         } else if self.monitor.paused {
                             ui.colored_label(egui::Color32::YELLOW, T::status_paused(l));
                         } else {
@@ -314,8 +411,14 @@ impl eframe::App for VCacheApp {
                 self.config.move_app_down(idx);
                 needs_reapply = true;
             }
-            if let Some(name) = remove_name {
-                self.config.remove_app(&name);
+            if let Some(ref name) = remove_name {
+                // Release affinity if the removed app is currently active
+                if self.monitor.current_vcache_app.as_deref() == Some(name) {
+                    let events = self.monitor.release_all();
+                    self.handle_monitor_events(events);
+                }
+                self.monitor.active_apps.remove(name);
+                self.config.remove_app(name);
                 needs_reapply = true;
             }
             if needs_reapply {
@@ -350,7 +453,8 @@ impl eframe::App for VCacheApp {
                 ui.text_edit_singleline(&mut self.filter_text);
             });
 
-            let registered_names: Vec<String> = self.config.apps.iter().map(|a| a.name.clone()).collect();
+            let registered_names: Vec<String> =
+                self.config.apps.iter().map(|a| a.name.clone()).collect();
             let unregistered: Vec<process::ProcessInfo> = self
                 .cached_processes
                 .iter()

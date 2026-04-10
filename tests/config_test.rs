@@ -1,6 +1,6 @@
-use vcache_controller::config::{AppConfig, RegisteredApp};
 use chrono::Utc;
 use std::path::PathBuf;
+use vcache_controller::config::{AppConfig, RegisteredApp};
 
 #[test]
 fn test_default_config() {

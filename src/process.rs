@@ -20,18 +20,20 @@ pub enum AffinityResult {
 #[cfg(target_os = "windows")]
 mod win {
     use super::*;
-    use windows::Win32::Foundation::{CloseHandle, BOOL, TRUE, HWND, LPARAM};
+    use std::collections::HashSet;
+    use windows::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, TRUE};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::ProcessStatus::GetModuleFileNameExW;
     use windows::Win32::System::Threading::{
-        GetProcessAffinityMask, OpenProcess, SetProcessAffinityMask,
-        PROCESS_QUERY_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_VM_READ,
+        GetProcessAffinityMask, OpenProcess, SetProcessAffinityMask, PROCESS_QUERY_INFORMATION,
+        PROCESS_SET_INFORMATION, PROCESS_VM_READ,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible};
-    use std::collections::HashSet;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
+    };
 
     pub fn enumerate_processes() -> Vec<ProcessInfo> {
         let mut processes = Vec::new();
@@ -54,7 +56,11 @@ mod win {
             if Process32FirstW(snapshot, &mut entry).is_ok() {
                 loop {
                     let name = String::from_utf16_lossy(
-                        &entry.szExeFile[..entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len())]
+                        &entry.szExeFile[..entry
+                            .szExeFile
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(entry.szExeFile.len())],
                     );
                     let pid = entry.th32ProcessID;
                     let path = get_process_path(pid);
@@ -81,18 +87,17 @@ mod win {
 
     fn get_process_path(pid: u32) -> Option<PathBuf> {
         unsafe {
-            let handle = OpenProcess(
-                PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
-                false,
-                pid,
-            ).ok()?;
+            let handle =
+                OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid).ok()?;
 
             let mut buf = [0u16; 1024];
             let len = GetModuleFileNameExW(handle, None, &mut buf);
             let _ = CloseHandle(handle);
 
             if len > 0 {
-                Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
+                Some(PathBuf::from(String::from_utf16_lossy(
+                    &buf[..len as usize],
+                )))
             } else {
                 None
             }
@@ -104,10 +109,7 @@ mod win {
         let pids_ptr: *mut HashSet<u32> = &mut pids;
 
         unsafe {
-            let _ = EnumWindows(
-                Some(enum_windows_callback),
-                LPARAM(pids_ptr as isize),
-            );
+            let _ = EnumWindows(Some(enum_windows_callback), LPARAM(pids_ptr as isize));
         }
 
         pids
@@ -125,9 +127,28 @@ mod win {
         TRUE
     }
 
+    pub fn get_affinity(pid: u32) -> Option<u64> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_INFORMATION, false, pid).ok()?;
+            let mut process_mask: usize = 0;
+            let mut system_mask: usize = 0;
+            let result = GetProcessAffinityMask(handle, &mut process_mask, &mut system_mask);
+            let _ = CloseHandle(handle);
+            if result.is_ok() {
+                Some(process_mask as u64)
+            } else {
+                None
+            }
+        }
+    }
+
     pub fn set_affinity(pid: u32, mask: u64) -> AffinityResult {
         unsafe {
-            let handle = match OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION, false, pid) {
+            let handle = match OpenProcess(
+                PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION,
+                false,
+                pid,
+            ) {
                 Ok(h) => h,
                 Err(_) => return AffinityResult::AccessDenied,
             };
@@ -145,22 +166,32 @@ mod win {
         }
     }
 
-    pub fn reset_affinity(pid: u32) -> AffinityResult {
+    pub fn reset_affinity(pid: u32, original_mask: Option<u64>) -> AffinityResult {
         unsafe {
-            let handle = match OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION, false, pid) {
+            let handle = match OpenProcess(
+                PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION,
+                false,
+                pid,
+            ) {
                 Ok(h) => h,
                 Err(_) => return AffinityResult::ProcessNotFound,
             };
 
-            let mut process_mask: usize = 0;
-            let mut system_mask: usize = 0;
-            let _ = GetProcessAffinityMask(handle, &mut process_mask, &mut system_mask);
+            let mask = match original_mask {
+                Some(m) => m as usize,
+                None => {
+                    let mut _process_mask: usize = 0;
+                    let mut system_mask: usize = 0;
+                    let _ = GetProcessAffinityMask(handle, &mut _process_mask, &mut system_mask);
+                    system_mask
+                }
+            };
 
-            let result = SetProcessAffinityMask(handle, system_mask);
+            let result = SetProcessAffinityMask(handle, mask);
             let _ = CloseHandle(handle);
 
             if result.is_ok() {
-                info!("Reset affinity for PID {} to system default 0x{:X}", pid, system_mask);
+                info!("Reset affinity for PID {} to 0x{:X}", pid, mask);
                 AffinityResult::Success
             } else {
                 AffinityResult::Failed
@@ -185,10 +216,22 @@ mod win {
 pub use win::*;
 
 #[cfg(not(target_os = "windows"))]
-pub fn enumerate_processes() -> Vec<ProcessInfo> { Vec::new() }
+pub fn enumerate_processes() -> Vec<ProcessInfo> {
+    Vec::new()
+}
 #[cfg(not(target_os = "windows"))]
-pub fn set_affinity(_pid: u32, _mask: u64) -> AffinityResult { AffinityResult::Failed }
+pub fn get_affinity(_pid: u32) -> Option<u64> {
+    None
+}
 #[cfg(not(target_os = "windows"))]
-pub fn reset_affinity(_pid: u32) -> AffinityResult { AffinityResult::Failed }
+pub fn set_affinity(_pid: u32, _mask: u64) -> AffinityResult {
+    AffinityResult::Failed
+}
 #[cfg(not(target_os = "windows"))]
-pub fn is_process_alive(_pid: u32) -> bool { false }
+pub fn reset_affinity(_pid: u32, _original_mask: Option<u64>) -> AffinityResult {
+    AffinityResult::Failed
+}
+#[cfg(not(target_os = "windows"))]
+pub fn is_process_alive(_pid: u32) -> bool {
+    false
+}
