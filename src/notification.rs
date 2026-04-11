@@ -27,18 +27,14 @@ impl Notifier {
             return;
         }
 
-        #[cfg(target_os = "windows")]
-        {
-            use winrt_notification::{Duration, Toast};
-            let result = Toast::new(Toast::POWERSHELL_APP_ID)
-                .title(title)
-                .text1(body)
-                .duration(Duration::Short)
-                .show();
+        let result = notify_rust::Notification::new()
+            .summary(title)
+            .body(body)
+            .timeout(notify_rust::Timeout::Milliseconds(5000))
+            .show();
 
-            if let Err(e) = result {
-                warn!("Toast notification failed: {}", e);
-            }
+        if let Err(e) = result {
+            warn!("Toast notification failed: {}", e);
         }
     }
 }
